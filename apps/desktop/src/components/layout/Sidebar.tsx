@@ -1,15 +1,18 @@
+
 import {
   LayoutDashboard,
   Gamepad2,
   Cpu,
   Settings,
   Zap,
+  Activity,
 } from "lucide-react";
 
 export type Page =
   | "Dashboard"
   | "Game Library"
   | "Trainers"
+  | "Engine Diagnostics"
   | "Settings";
 
 interface SidebarProps {
@@ -21,6 +24,7 @@ const navigation = [
   { label: "Dashboard", icon: LayoutDashboard },
   { label: "Game Library", icon: Gamepad2 },
   { label: "Trainers", icon: Cpu },
+  { label: "Engine Diagnostics", icon: Activity },
 ] as const;
 
 export function Sidebar({ activePage, onNavigate }: SidebarProps) {
@@ -65,6 +69,7 @@ export function Sidebar({ activePage, onNavigate }: SidebarProps) {
       <div className="mt-auto">
         <button
           onClick={() => onNavigate("Settings")}
+          aria-current={activePage === "Settings" ? "page" : undefined}
           className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm transition-colors ${
             activePage === "Settings"
               ? "bg-[#B5F34D]/10 text-[#B5F34D]"
@@ -81,9 +86,9 @@ export function Sidebar({ activePage, onNavigate }: SidebarProps) {
           </p>
 
           <div className="mt-3 flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-[#B5F34D]" />
+            <span className="h-2 w-2 rounded-full bg-[#92979B]" />
             <span className="text-xs text-[#92979B]">
-              Engine initialized
+              Runtime available
             </span>
           </div>
         </div>

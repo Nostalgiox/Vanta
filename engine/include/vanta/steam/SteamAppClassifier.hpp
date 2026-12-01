@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <string>
@@ -6,7 +5,6 @@
 
 namespace vanta::steam
 {
-
     enum class AppClassification
     {
         Game,
@@ -33,5 +31,4 @@ namespace vanta::steam
         static std::string toString(
             AppClassification classification);
     };
-
 }

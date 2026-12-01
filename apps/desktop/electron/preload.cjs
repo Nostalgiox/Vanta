@@ -1,13 +1,55 @@
-const { contextBridge } = require("electron");
+const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("vanta", {
   isElectron: true,
 
-  getPlatform: () => {
-    return process.platform;
+  getPlatform: () => process.platform,
+
+  getVersion: () => "0.1.0",
+
+  startEngine: () => {
+    return ipcRenderer.invoke("engine:start");
   },
 
-  getVersion: () => {
-    return "0.1.0";
+  sendEngineCommand: (command) => {
+    return ipcRenderer.invoke("engine:command", command);
+  },
+
+  stopEngine: () => {
+    return ipcRenderer.invoke("engine:stop");
+  },
+
+  scanSteam: () => {
+    return ipcRenderer.invoke("steam:scan");
+  },
+
+  onEngineMessage: (callback) => {
+    const listener = (_event, message) => callback(message);
+
+    ipcRenderer.on("engine:message", listener);
+
+    return () => {
+      ipcRenderer.removeListener("engine:message", listener);
+    };
+  },
+
+  onEngineError: (callback) => {
+    const listener = (_event, error) => callback(error);
+
+    ipcRenderer.on("engine:error", listener);
+
+    return () => {
+      ipcRenderer.removeListener("engine:error", listener);
+    };
+  },
+
+  onEngineClosed: (callback) => {
+    const listener = (_event, result) => callback(result);
+
+    ipcRenderer.on("engine:closed", listener);
+
+    return () => {
+      ipcRenderer.removeListener("engine:closed", listener);
+    };
   },
 });

@@ -1,8 +1,12 @@
+
 import { useState } from "react";
+
 import { Sidebar, type Page } from "./Sidebar";
 import { Topbar } from "./Topbar";
+
 import { Dashboard } from "../../pages/Dashboard";
 import { GameLibrary } from "../../pages/GameLibrary";
+import EngineDiagnostics from "../dashboard/EngineDiagnostics";
 
 export function AppLayout() {
   const [activePage, setActivePage] = useState<Page>("Dashboard");
@@ -24,16 +28,26 @@ export function AppLayout() {
 
           {activePage === "Trainers" && (
             <div>
-              <h1 className="text-3xl font-semibold text-white">Trainers</h1>
+              <h1 className="text-3xl font-semibold text-white">
+                Trainers
+              </h1>
+
               <p className="mt-2 text-sm text-[#92979B]">
                 Your installed game trainers will appear here.
               </p>
             </div>
           )}
 
+          {activePage === "Engine Diagnostics" && (
+            <EngineDiagnostics />
+          )}
+
           {activePage === "Settings" && (
             <div>
-              <h1 className="text-3xl font-semibold text-white">Settings</h1>
+              <h1 className="text-3xl font-semibold text-white">
+                Settings
+              </h1>
+
               <p className="mt-2 text-sm text-[#92979B]">
                 VANTA application settings will appear here.
               </p>

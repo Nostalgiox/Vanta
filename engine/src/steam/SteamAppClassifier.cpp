@@ -3,14 +3,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <string>
 #include <unordered_set>
 
 namespace vanta::steam
 {
-
     namespace
     {
-
         std::string normalize(const std::string &value)
         {
             std::string result = value;
@@ -27,17 +26,11 @@ namespace vanta::steam
             return result;
         }
 
-        // Steam category IDs associated with gameplay.
-        const std::unordered_set<int> gameCategoryIds = {
-            1,  // Multi-player
-            2,  // Single-player
-            9,  // Co-op
-            27, // Cross-Platform Multiplayer
-            38  // Online Co-op
-        };
+        const std::unordered_set<int> gameplayCategoryIds = {
+            1, 2, 9, 27, 38};
 
-        // Genres associated with creative or productivity software.
         const std::unordered_set<std::string> softwareGenres = {
+            // English
             "animation & modeling",
             "design & illustration",
             "game development",
@@ -48,56 +41,66 @@ namespace vanta::steam
             "photo editing",
             "accounting",
             "education",
-            "software training"};
+            "software training",
 
+            // Polish
+            "animacja i modelowanie",
+            "projektowanie i ilustracja",
+            "projektowanie i ilustrowanie",
+            "tworzenie gier",
+            "produkcja gier",
+            "narzędzia",
+            "produkcja audio",
+            "produkcja wideo",
+            "publikowanie w sieci",
+            "edycja zdjęć",
+            "księgowość",
+            "edukacja",
+            "szkolenia z oprogramowania"};
     }
 
     AppClassification SteamAppClassifier::classify(
         const SteamAppMetadata &metadata) const
     {
-
-        // No metadata means that classification is not possible.
         if (!metadata.available)
         {
             return AppClassification::Unknown;
         }
 
-        const std::string appType = normalize(metadata.type);
+        const std::string normalizedType = normalize(metadata.type);
 
-        // Explicit software types.
-        if (appType == "software" || appType == "tool")
+        if (
+            normalizedType == "software" ||
+            normalizedType == "tool")
         {
             return AppClassification::Software;
         }
 
-        // We currently classify only applications marked as games.
-        if (appType != "game")
+        if (normalizedType != "game")
         {
             return AppClassification::Unknown;
         }
 
-        // Gameplay categories are strong evidence that this is a game.
+        // Najpierw sprawdzamy kategorie typowe dla gier.
         for (const int categoryId : metadata.categoryIds)
         {
-            if (gameCategoryIds.find(categoryId) != gameCategoryIds.end())
+            if (gameplayCategoryIds.contains(categoryId))
             {
                 return AppClassification::Game;
             }
         }
 
-        // Check whether the genres identify creative software.
+        // Jeśli wszystkie gatunki wskazują na oprogramowanie,
+        // klasyfikujemy aplikację jako Software.
         if (!metadata.genres.empty())
         {
-            bool allGenresAreSoftware = true;
-
-            for (const auto &genre : metadata.genres)
-            {
-                if (softwareGenres.find(normalize(genre)) == softwareGenres.end())
+            const bool allGenresAreSoftware = std::all_of(
+                metadata.genres.begin(),
+                metadata.genres.end(),
+                [](const std::string &genre)
                 {
-                    allGenresAreSoftware = false;
-                    break;
-                }
-            }
+                    return softwareGenres.contains(normalize(genre));
+                });
 
             if (allGenresAreSoftware)
             {
@@ -124,5 +127,4 @@ namespace vanta::steam
             return "Unknown";
         }
     }
-
 }

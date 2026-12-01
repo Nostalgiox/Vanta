@@ -84,7 +84,7 @@ namespace vanta::steam
         // Najpierw sprawdzamy kategorie typowe dla gier.
         for (const int categoryId : metadata.categoryIds)
         {
-            if (gameplayCategoryIds.contains(categoryId))
+            if (gameplayCategoryIds.find(categoryId) != gameplayCategoryIds.end())
             {
                 return AppClassification::Game;
             }
@@ -99,7 +99,7 @@ namespace vanta::steam
                 metadata.genres.end(),
                 [](const std::string &genre)
                 {
-                    return softwareGenres.contains(normalize(genre));
+                    return softwareGenres.find(normalize(genre)) != softwareGenres.end();
                 });
 
             if (allGenresAreSoftware)

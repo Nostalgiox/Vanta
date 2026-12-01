@@ -1,3 +1,4 @@
+
 #include "vanta/steam/SteamScanner.hpp"
 #include "vanta/steam/VdfParser.hpp"
 
@@ -5,6 +6,7 @@
 #include <fstream>
 #include <set>
 #include <stdexcept>
+#include <iterator>
 
 namespace vanta::steam
 {
@@ -151,7 +153,6 @@ namespace vanta::steam
             }
         }
 
-        // Fallback to the main Steam library if it wasn't listed.
         const auto mainLibrary = normalizePath(steamPath);
 
         if (std::filesystem::is_directory(mainLibrary / "steamapps") &&
@@ -163,16 +164,16 @@ namespace vanta::steam
         return libraries;
     }
 
-    std::vector<InstalledGame> SteamScanner::scanLibrary(
+    std::vector<InstalledApp> SteamScanner::scanLibrary(
         const std::filesystem::path &libraryPath) const
     {
-        std::vector<InstalledGame> games;
+        std::vector<InstalledApp> apps;
 
         const auto steamApps = libraryPath / "steamapps";
 
         if (!std::filesystem::is_directory(steamApps))
         {
-            return games;
+            return apps;
         }
 
         for (const auto &entry :
@@ -215,48 +216,46 @@ namespace vanta::steam
                 const auto installPath =
                     steamApps / "common" / installDirectory;
 
-                // A manifest alone does not guarantee the game is installed.
                 if (!std::filesystem::is_directory(installPath))
                 {
                     continue;
                 }
 
-                games.push_back({appId,
-                                 name,
-                                 installDirectory,
-                                 libraryPath,
-                                 normalizePath(installPath)});
+                apps.push_back({appId,
+                                name,
+                                installDirectory,
+                                libraryPath,
+                                normalizePath(installPath)});
             }
             catch (const std::exception &)
             {
-                // Skip invalid manifests without stopping the entire scan.
                 continue;
             }
         }
 
-        return games;
+        return apps;
     }
 
-    std::vector<InstalledGame> SteamScanner::scanGames()
+    std::vector<InstalledApp> SteamScanner::scanInstalledApps()
     {
-        std::vector<InstalledGame> games;
+        std::vector<InstalledApp> apps;
 
         if (steamPath.empty() && !detectSteam())
         {
-            return games;
+            return apps;
         }
 
         for (const auto &library : findLibraries())
         {
-            auto libraryGames = scanLibrary(library);
+            auto libraryApps = scanLibrary(library);
 
-            for (auto &game : libraryGames)
+            for (auto &app : libraryApps)
             {
-                games.push_back(std::move(game));
+                apps.push_back(std::move(app));
             }
         }
 
-        return games;
+        return apps;
     }
 
 }

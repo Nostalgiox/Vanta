@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include <filesystem>
@@ -7,7 +8,7 @@
 namespace vanta::steam
 {
 
-    struct InstalledGame
+    struct InstalledApp
     {
         std::string appId;
         std::string name;
@@ -23,7 +24,7 @@ namespace vanta::steam
 
         bool detectSteam();
 
-        std::vector<InstalledGame> scanGames();
+        std::vector<InstalledApp> scanInstalledApps();
 
         const std::filesystem::path &getSteamPath() const;
 
@@ -32,7 +33,7 @@ namespace vanta::steam
 
         std::vector<std::filesystem::path> findLibraries() const;
 
-        std::vector<InstalledGame> scanLibrary(
+        std::vector<InstalledApp> scanLibrary(
             const std::filesystem::path &libraryPath) const;
     };
 

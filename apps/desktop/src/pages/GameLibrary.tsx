@@ -1,84 +1,129 @@
-import { useState } from "react";
-import { Search, Gamepad2 } from "lucide-react";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  Search,
+  Gamepad2,
+  RefreshCw,
+  AlertCircle,
+} from "lucide-react";
+
 import { GameDetails, type Game } from "./GameDetails";
 
-const games: Game[] = [
-  {
-    id: 1,
-    name: "Remnant II",
-    category: "Action RPG",
-    status: "Supported",
-    steamAppId: 1282100,
-    image:
-      "https://cdn.cloudflare.steamstatic.com/steam/apps/1282100/header.jpg",
-    description:
-      "Fight dangerous creatures and explore mysterious worlds in this action RPG. VANTA trainer support is planned for single-player gameplay.",
-    features: [
-      "Infinite Health",
-      "Infinite Stamina",
-      "Infinite Ammo",
-      "No Reload",
-      "XP Multiplier",
-      "Infinite Scrap",
-    ],
-  },
-  {
-    id: 2,
-    name: "Elden Ring",
-    category: "Action RPG",
-    status: "Supported",
-    steamAppId: 1245620,
-    image:
-      "https://cdn.cloudflare.steamstatic.com/steam/apps/1245620/header.jpg",
-    description:
-      "Explore the Lands Between in this open-world action RPG. This entry is currently a demonstration of the VANTA interface.",
-    features: [
-      "Infinite Health",
-      "Infinite FP",
-      "Infinite Stamina",
-      "Rune Multiplier",
-      "No Equipment Weight",
-    ],
-  },
-  {
-    id: 3,
-    name: "Cyberpunk 2077",
-    category: "Open World RPG",
-    status: "Supported",
-    steamAppId: 1091500,
-    image:
-      "https://cdn.cloudflare.steamstatic.com/steam/apps/1091500/header.jpg",
-    description:
-      "Explore Night City in this open-world RPG. This entry is currently a demonstration of the VANTA interface.",
-    features: [
-      "Infinite Health",
-      "Infinite Stamina",
-      "Unlimited Money",
-      "Infinite Ammo",
-    ],
-  },
-  {
-    id: 4,
-    name: "Geometry Dash",
-    category: "Platformer",
-    status: "Coming soon",
-    steamAppId: 322170,
-    image:
-      "https://cdn.cloudflare.steamstatic.com/steam/apps/322170/header.jpg",
-    description:
-      "A rhythm-based platform game featuring challenging levels and fast-paced gameplay.",
-    features: [],
-  },
-];
+// Pobieranie i przygotowanie danych z biblioteki Steam.
+async function fetchSteamGames(): Promise<Game[]> {
+  const result = await window.vanta.scanSteam();
+
+  if (result.status !== "ok") {
+    throw new Error(result.message || "Steam scan failed.");
+  }
+
+  return result.games.map((app) => {
+    const store = app.store;
+
+    return {
+      id: Number(app.appId),
+      steamAppId: Number(app.appId),
+
+      name: app.name,
+
+      category:
+        store?.genres?.map((genre) => genre.description).join(", ") ||
+        "Steam Game",
+
+      status: "Installed",
+
+      image:
+        store?.headerImage ||
+        `https://cdn.cloudflare.steamstatic.com/steam/apps/${app.appId}/header.jpg`,
+
+      description:
+        store?.description ||
+        store?.detailedDescription ||
+        "No description available.",
+
+      features: [],
+
+      installDirectory: app.installDirectory,
+      installPath: app.installPath,
+      libraryPath: app.libraryPath,
+    };
+  });
+}
 
 export function GameLibrary() {
   const [search, setSearch] = useState("");
+  const [games, setGames] = useState<Game[]>([]);
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
 
-  const filteredGames = games.filter((game) =>
-    game.name.toLowerCase().includes(search.toLowerCase()),
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [lastScan, setLastScan] = useState<Date | null>(null);
+
+  // Ręczne ponowne skanowanie biblioteki Steam.
+  async function scanSteam() {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const steamGames = await fetchSteamGames();
+
+      setGames(steamGames);
+      setLastScan(new Date());
+    } catch (scanError) {
+      setError(
+        scanError instanceof Error
+          ? scanError.message
+          : "An unexpected error occurred while scanning Steam.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // Początkowe skanowanie po otwarciu biblioteki.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function initialScan() {
+      try {
+        const steamGames = await fetchSteamGames();
+
+        if (cancelled) return;
+
+        setGames(steamGames);
+        setLastScan(new Date());
+      } catch (scanError) {
+        if (cancelled) return;
+
+        setError(
+          scanError instanceof Error
+            ? scanError.message
+            : "An unexpected error occurred while scanning Steam.",
+        );
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void initialScan();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Filtrowanie biblioteki według nazwy gry.
+  const filteredGames = useMemo(
+    () =>
+      games.filter((game) =>
+        game.name.toLowerCase().includes(search.toLowerCase()),
+      ),
+    [games, search],
   );
 
+  // Widok szczegółów wybranej gry.
   if (selectedGame) {
     return (
       <GameDetails
@@ -90,19 +135,23 @@ export function GameLibrary() {
 
   return (
     <section>
+      {/* Nagłówek */}
       <div className="mb-8">
         <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#B5F34D]">
           Your collection
         </p>
 
-        <h1 className="text-3xl font-semibold text-white">Game Library</h1>
+        <h1 className="text-3xl font-semibold text-white">
+          Game Library
+        </h1>
 
         <p className="mt-2 text-sm text-[#92979B]">
-          Browse games and discover available trainers.
+          Your installed Steam games.
         </p>
       </div>
 
-      <div className="mb-6 flex items-center justify-between gap-4">
+      {/* Wyszukiwarka i przycisk skanowania */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div className="relative w-full max-w-md">
           <Search
             size={18}
@@ -118,16 +167,71 @@ export function GameLibrary() {
           />
         </div>
 
-        <span className="shrink-0 text-sm text-[#92979B]">
-          {filteredGames.length} games
-        </span>
+        <div className="flex items-center gap-4">
+          <span className="shrink-0 text-sm text-[#92979B]">
+            {filteredGames.length} games
+          </span>
+
+          <button
+            onClick={() => void scanSteam()}
+            disabled={loading}
+            className="flex items-center gap-2 rounded-lg border border-white/[0.08] px-4 py-2.5 text-sm text-white transition-colors hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RefreshCw
+              size={15}
+              className={loading ? "animate-spin" : ""}
+            />
+
+            Rescan
+          </button>
+        </div>
       </div>
 
-      {filteredGames.length > 0 ? (
+      {/* Informacja o ostatnim skanowaniu */}
+      {lastScan && (
+        <p className="mb-4 text-xs text-[#666D68]">
+          Last scan: {lastScan.toLocaleTimeString()}
+        </p>
+      )}
+
+      {/* Komunikat błędu */}
+      {error && (
+        <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/[0.05] p-4">
+          <AlertCircle
+            size={18}
+            className="mt-0.5 shrink-0 text-red-400"
+          />
+
+          <div>
+            <p className="text-sm font-medium text-red-400">
+              Steam scan failed
+            </p>
+
+            <p className="mt-1 text-xs text-[#92979B]">
+              {error}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Ładowanie biblioteki */}
+      {loading && games.length === 0 ? (
+        <div className="rounded-xl border border-white/[0.06] bg-[#17191A] py-16 text-center">
+          <RefreshCw
+            className="mx-auto mb-4 animate-spin text-[#B5F34D]"
+            size={28}
+          />
+
+          <p className="text-sm text-[#92979B]">
+            Scanning your Steam library...
+          </p>
+        </div>
+      ) : filteredGames.length > 0 ? (
+        /* Lista gier */
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
           {filteredGames.map((game) => (
             <article
-              key={game.id}
+              key={game.steamAppId}
               className="overflow-hidden rounded-xl border border-white/[0.06] bg-[#17191A] transition-colors hover:border-white/[0.14]"
             >
               <div className="relative aspect-[460/215] overflow-hidden bg-[#202323]">
@@ -135,21 +239,18 @@ export function GameLibrary() {
                   src={game.image}
                   alt={`${game.name} cover`}
                   className="h-full w-full object-cover"
+                  loading="lazy"
                 />
 
-                <span
-                  className={`absolute right-3 top-3 rounded-md px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider ${
-                    game.status === "Supported"
-                      ? "bg-[#B5F34D]/15 text-[#B5F34D]"
-                      : "bg-white/10 text-[#92979B]"
-                  }`}
-                >
-                  {game.status}
+                <span className="absolute right-3 top-3 rounded-md bg-[#B5F34D]/15 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#B5F34D]">
+                  Installed
                 </span>
               </div>
 
               <div className="p-4">
-                <h2 className="font-semibold text-white">{game.name}</h2>
+                <h2 className="font-semibold text-white">
+                  {game.name}
+                </h2>
 
                 <p className="mt-1 text-xs text-[#92979B]">
                   {game.category}
@@ -157,22 +258,30 @@ export function GameLibrary() {
 
                 <button
                   onClick={() => setSelectedGame(game)}
-                  disabled={game.status !== "Supported"}
-                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-[#B5F34D] px-4 py-2.5 text-sm font-semibold text-[#101112] transition-colors hover:bg-[#c5ff5c] disabled:cursor-not-allowed disabled:bg-white/[0.06] disabled:text-[#666D68]"
+                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-[#B5F34D] px-4 py-2.5 text-sm font-semibold text-[#101112] transition-colors hover:bg-[#c5ff5c]"
                 >
                   <Gamepad2 size={16} />
-                  {game.status === "Supported"
-                    ? "View game"
-                    : "Coming soon"}
+                  View game
                 </button>
               </div>
             </article>
           ))}
         </div>
       ) : (
+        /* Pusta biblioteka */
         <div className="rounded-xl border border-white/[0.06] bg-[#17191A] py-16 text-center">
-          <Gamepad2 className="mx-auto mb-3 text-[#666D68]" size={32} />
-          <p className="text-sm text-[#92979B]">No games found.</p>
+          <Gamepad2
+            className="mx-auto mb-3 text-[#666D68]"
+            size={32}
+          />
+
+          <p className="text-sm text-[#92979B]">
+            {loading
+              ? "Scanning Steam library..."
+              : search
+                ? "No games found."
+                : "No installed Steam games found."}
+          </p>
         </div>
       )}
     </section>

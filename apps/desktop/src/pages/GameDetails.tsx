@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import {
   ArrowLeft,
@@ -18,6 +19,9 @@ export interface Game {
   steamAppId: number;
   description: string;
   features: string[];
+  installDirectory: string;
+  installPath: string;
+  libraryPath: string;
 }
 
 interface GameDetailsProps {
@@ -65,7 +69,7 @@ export function GameDetails({ game, onBack }: GameDetailsProps) {
 
           <div className="flex-1">
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <span className="rounded-md bg-[#B5F34D]/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#B5F34D]">
+              <span className="rounded-md bg-white/[0.06] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#92979B]">
                 {game.status}
               </span>
 
@@ -78,10 +82,12 @@ export function GameDetails({ game, onBack }: GameDetailsProps) {
               {game.name}
             </h1>
 
-            <p className="mt-2 text-sm text-[#92979B]">{game.category}</p>
+            <p className="mt-2 text-sm text-[#92979B]">
+              {game.category}
+            </p>
 
             <p className="mt-5 max-w-xl text-sm leading-6 text-[#B3B8B5]">
-              {game.description}
+              {game.description || "No description available."}
             </p>
 
             <div className="mt-6 flex flex-wrap gap-3">
@@ -116,22 +122,22 @@ export function GameDetails({ game, onBack }: GameDetailsProps) {
         <InfoCard
           icon={ShieldCheck}
           label="Trainer status"
-          value="Available"
-          description="Trainer profile exists"
+          value="Not available"
+          description="Trainer implementation planned"
         />
 
         <InfoCard
           icon={HardDrive}
           label="Installation"
-          value="Not detected"
-          description="Steam detection pending"
+          value="Detected"
+          description={game.installDirectory}
         />
 
         <InfoCard
           icon={Cpu}
           label="Engine"
-          value="Initialized"
-          description="Native engine connected later"
+          value="Connected"
+          description="Native engine integration"
         />
       </div>
 
@@ -140,54 +146,63 @@ export function GameDetails({ game, onBack }: GameDetailsProps) {
           <div>
             <h2 className="font-semibold text-white">Trainer features</h2>
             <p className="mt-1 text-xs text-[#92979B]">
-              Select the features you want to enable.
+              Trainer features will be implemented later.
             </p>
           </div>
 
-          <span className="rounded-md bg-[#B5F34D]/10 px-3 py-1.5 text-xs font-medium text-[#B5F34D]">
+          <span className="rounded-md bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[#92979B]">
             {enabledFeatures.length} / {game.features.length} enabled
           </span>
         </div>
 
-        <div className="divide-y divide-white/[0.05]">
-          {game.features.map((feature) => {
-            const isEnabled = enabledFeatures.includes(feature);
+        {game.features.length > 0 ? (
+          <div className="divide-y divide-white/[0.05]">
+            {game.features.map((feature) => {
+              const isEnabled = enabledFeatures.includes(feature);
 
-            return (
-              <div
-                key={feature}
-                className="flex items-center justify-between gap-4 px-5 py-4"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/[0.04]">
-                    <Zap size={17} className="text-[#B5F34D]" />
+              return (
+                <div
+                  key={feature}
+                  className="flex items-center justify-between gap-4 px-5 py-4"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/[0.04]">
+                      <Zap size={17} className="text-[#B5F34D]" />
+                    </div>
+
+                    <span className="text-sm font-medium text-white">
+                      {feature}
+                    </span>
                   </div>
 
-                  <span className="text-sm font-medium text-white">
-                    {feature}
-                  </span>
-                </div>
-
-                <button
-                  role="switch"
-                  aria-checked={isEnabled}
-                  onClick={() => toggleFeature(feature)}
-                  className={`relative h-6 w-11 rounded-full transition-colors ${
-                    isEnabled ? "bg-[#B5F34D]" : "bg-[#353A37]"
-                  }`}
-                >
-                  <span
-                    className={`absolute top-1 h-4 w-4 rounded-full transition-all ${
-                      isEnabled
-                        ? "left-6 bg-[#101112]"
-                        : "left-1 bg-[#92979B]"
+                  <button
+                    role="switch"
+                    aria-checked={isEnabled}
+                    onClick={() => toggleFeature(feature)}
+                    className={`relative h-6 w-11 rounded-full transition-colors ${
+                      isEnabled ? "bg-[#B5F34D]" : "bg-[#353A37]"
                     }`}
-                  />
-                </button>
-              </div>
-            );
-          })}
-        </div>
+                  >
+                    <span
+                      className={`absolute top-1 h-4 w-4 rounded-full transition-all ${
+                        isEnabled
+                          ? "left-6 bg-[#101112]"
+                          : "left-1 bg-[#92979B]"
+                      }`}
+                    />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="px-5 py-8 text-center">
+            <Zap className="mx-auto mb-3 text-[#666D68]" size={24} />
+            <p className="text-sm text-[#92979B]">
+              No trainer features available yet.
+            </p>
+          </div>
+        )}
 
         <div className="border-t border-white/[0.06] px-5 py-4">
           <p className="text-xs text-[#666D68]">
@@ -220,7 +235,9 @@ function InfoCard({
       </div>
 
       <p className="mt-3 text-lg font-semibold text-white">{value}</p>
-      <p className="mt-1 text-xs text-[#666D68]">{description}</p>
+      <p className="mt-1 break-all text-xs text-[#666D68]">
+        {description}
+      </p>
     </div>
   );
 }

@@ -50,3 +50,6 @@ if(MSVC)
 else()
     target_compile_options(vanta-classifier-tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+enable_testing()
+add_test(NAME vanta-classifier-tests COMMAND vanta-classifier-tests)

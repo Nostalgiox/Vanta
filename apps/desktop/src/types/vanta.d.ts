@@ -60,9 +60,11 @@ interface SteamScanResult {
 }
 
 interface EngineMessage {
+  id?: string | null;
   event?: string;
   status?: string;
   message?: string;
+  classification?: string;
   platform?: string;
   version?: string;
   apps?: SteamApp[];
@@ -83,11 +85,13 @@ interface VantaAPI {
 
   sendEngineCommand: (
     command: EngineCommand
-  ) => Promise<{ status: string; command?: string }>;
+  ) => Promise<EngineMessage>;
 
   stopEngine: () => Promise<{ status: string }>;
 
   scanSteam: () => Promise<SteamScanResult>;
+
+  openExternal: (url: string) => Promise<{ status: string }>;
 
   onEngineMessage: (
     callback: (message: EngineMessage) => void

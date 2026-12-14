@@ -101,13 +101,15 @@ export function GameDetails({ game, onBack }: GameDetailsProps) {
               </button>
 
               <button
-                onClick={() =>
-                  window.open(
-                    `https://store.steampowered.com/app/${game.steamAppId}/`,
-                    "_blank",
-                    "noopener,noreferrer",
-                  )
-                }
+                onClick={() => {
+                  void window.vanta
+                    .openExternal(
+                      `https://store.steampowered.com/app/${game.steamAppId}/`,
+                    )
+                    .catch((error) => {
+                      console.error("Failed to open Steam Store:", error);
+                    });
+                }}
                 className="flex items-center gap-2 rounded-lg border border-white/[0.08] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-white/[0.06]"
               >
                 <Gamepad2 size={16} />

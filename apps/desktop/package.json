@@ -5,6 +5,9 @@
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
+    "engine:build": "cmake -S ../../engine -B ../../build -G Ninja && cmake --build ../../build",
+    "engine:test": "cmake --build ../../build --target vanta-classifier-tests && ctest --test-dir ../../build --output-on-failure",
+    "predev": "npm run engine:build",
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron .\"",
     "build": "tsc -b && vite build",
     "lint": "eslint .",

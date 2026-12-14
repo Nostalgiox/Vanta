@@ -6,7 +6,7 @@ class SteamService {
 
   async scanAndClassify() {
     // 1. Skanujemy zainstalowane aplikacje Steam.
-    const scanResult = await this.engineRequest("scan");
+    const scanResult = await this.engineRequest({ command: "scan" });
 
     if (scanResult.status !== "ok" || !Array.isArray(scanResult.apps)) {
       throw new Error("Steam scanner returned an invalid response");
@@ -49,28 +49,23 @@ class SteamService {
         genres: [],
       };
 
-      const categoryIds = metadata.categoryIds
-        .map(Number)
-        .filter(Number.isInteger)
-        .join(",");
-
-      const genres = metadata.genres
-        .filter((genre) => typeof genre === "string")
-        .join(";");
-
-      const command = [
-        "classify",
-        metadata.available ? "1" : "0",
-        metadata.type ?? "",
-        categoryIds,
-        genres,
-      ].join("|");
+      const request = {
+        command: "classify",
+        available: metadata.available === true,
+        type: typeof metadata.type === "string" ? metadata.type : "",
+        categoryIds: metadata.categoryIds
+          .map(Number)
+          .filter((id) => Number.isInteger(id)),
+        genres: metadata.genres.filter(
+          (genre) => typeof genre === "string"
+        ),
+      };
 
       let classification = "Unknown";
       let classificationError = null;
 
       try {
-        const result = await this.engineRequest(command);
+        const result = await this.engineRequest(request);
 
         if (result.status === "ok") {
           classification = result.classification ?? "Unknown";

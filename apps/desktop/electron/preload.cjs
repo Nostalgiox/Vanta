@@ -23,6 +23,10 @@ contextBridge.exposeInMainWorld("vanta", {
     return ipcRenderer.invoke("steam:scan");
   },
 
+  openExternal: (url) => {
+    return ipcRenderer.invoke("shell:openExternal", url);
+  },
+
   onEngineMessage: (callback) => {
     const listener = (_event, message) => callback(message);
 

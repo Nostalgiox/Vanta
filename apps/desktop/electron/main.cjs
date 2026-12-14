@@ -1,4 +1,5 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, shell } = require("electron");
+const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const readline = require("node:readline");
@@ -15,7 +16,11 @@ let resolveEngineReady = null;
 let rejectEngineReady = null;
 let engineReadyTimeout = null;
 
-const pendingEngineRequests = [];
+// Żądania do silnika są korelowane z odpowiedziami przez unikalne ID.
+const pendingEngineRequests = new Map();
+let nextRequestId = 1;
+
+const ALLOWED_EXTERNAL_HOSTS = new Set(["store.steampowered.com"]);
 
 const cacheService = new SteamCacheService(
   path.join(app.getPath("userData"), "steam-cache")
@@ -33,7 +38,38 @@ function getEnginePath() {
     ? "vanta-engine.exe"
     : "vanta-engine";
 
+  if (process.env.VANTA_ENGINE_PATH) {
+    return path.resolve(process.env.VANTA_ENGINE_PATH);
+  }
+
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, "engine", executable);
+  }
+
   return path.resolve(__dirname, "../../../build", executable);
+}
+
+function isAllowedExternalUrl(url) {
+  try {
+    const parsed = new URL(url);
+
+    return (
+      parsed.protocol === "https:" &&
+      ALLOWED_EXTERNAL_HOSTS.has(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function openExternalUrl(url) {
+  if (!isAllowedExternalUrl(url)) {
+    throw new Error("URL is not allowed");
+  }
+
+  await shell.openExternal(url);
+
+  return { status: "ok" };
 }
 
 function sendToRenderer(channel, data) {
@@ -58,10 +94,11 @@ function handleEngineMessage(message) {
     return;
   }
 
-  // Odpowiedź przypisujemy do najstarszego oczekującego żądania.
-  const pendingRequest = pendingEngineRequests.shift();
+  const id = message && message.id != null ? String(message.id) : null;
+  const pendingRequest = id ? pendingEngineRequests.get(id) : undefined;
 
   if (pendingRequest) {
+    pendingEngineRequests.delete(id);
     clearTimeout(pendingRequest.timeout);
     pendingRequest.resolve(message);
   }
@@ -69,17 +106,45 @@ function handleEngineMessage(message) {
   sendToRenderer("engine:message", message);
 }
 
+function rejectPendingEngineRequests(error) {
+  for (const pending of pendingEngineRequests.values()) {
+    clearTimeout(pending.timeout);
+    pending.reject(error);
+  }
+
+  pendingEngineRequests.clear();
+}
+
 function startEngine() {
   if (engineProcess && !engineProcess.killed) {
     return { status: "already_running" };
   }
+
+  const enginePath = getEnginePath();
 
   engineReadyPromise = new Promise((resolve, reject) => {
     resolveEngineReady = resolve;
     rejectEngineReady = reject;
   });
 
-  const enginePath = getEnginePath();
+  // Zapobiega nieobsłużonym odrzuceniom, gdy nikt nie czeka na gotowość.
+  engineReadyPromise.catch(() => {});
+
+  if (!fs.existsSync(enginePath)) {
+    const error = new Error(
+      `Engine binary not found at ${enginePath}. Run "npm run engine:build" first.`
+    );
+
+    if (rejectEngineReady) {
+      rejectEngineReady(error);
+      resolveEngineReady = null;
+      rejectEngineReady = null;
+    }
+
+    sendToRenderer("engine:error", { message: error.message });
+
+    return { status: "started" };
+  }
 
   engineProcess = spawn(enginePath, [], {
     stdio: ["pipe", "pipe", "pipe"],
@@ -116,10 +181,14 @@ function startEngine() {
       rejectEngineReady = null;
     }
 
+    rejectPendingEngineRequests(error);
+
     sendToRenderer("engine:error", {
       message: error.message,
     });
 
+    engineOutput?.close();
+    engineOutput = null;
     engineProcess = null;
     engineReadyPromise = null;
   });
@@ -138,11 +207,7 @@ function startEngine() {
       rejectEngineReady = null;
     }
 
-    while (pendingEngineRequests.length > 0) {
-      const pending = pendingEngineRequests.shift();
-      clearTimeout(pending.timeout);
-      pending.reject(error);
-    }
+    rejectPendingEngineRequests(error);
 
     sendToRenderer("engine:closed", { code });
 
@@ -177,28 +242,41 @@ async function ensureEngineRunning() {
   }
 }
 
-function validateEngineRequest(command) {
-  if (command === "scan") {
-    return true;
-  }
-
-  if (typeof command !== "string" || !command.startsWith("classify|")) {
+function validateEngineRequest(request) {
+  if (!request || typeof request !== "object") {
     return false;
   }
 
-  const fields = command.split("|");
+  if (["ping", "info", "scan", "exit"].includes(request.command)) {
+    return true;
+  }
+
+  if (request.command !== "classify") {
+    return false;
+  }
 
   return (
-    fields.length === 5 &&
-    ["0", "1"].includes(fields[1]) &&
-    fields[2].length <= 100 &&
-    fields[3].length <= 500 &&
-    fields[4].length <= 2000
+    typeof request.available === "boolean" &&
+    typeof request.type === "string" &&
+    request.type.length <= 100 &&
+    Array.isArray(request.categoryIds) &&
+    request.categoryIds.length <= 100 &&
+    request.categoryIds.every(
+      (id) =>
+        Number.isInteger(id) &&
+        id >= -2147483648 &&
+        id <= 2147483647
+    ) &&
+    Array.isArray(request.genres) &&
+    request.genres.length <= 100 &&
+    request.genres.every(
+      (genre) => typeof genre === "string" && genre.length <= 200
+    )
   );
 }
 
-async function engineRequest(command) {
-  if (!validateEngineRequest(command)) {
+async function engineRequest(request) {
+  if (!validateEngineRequest(request)) {
     throw new Error("Invalid engine request");
   }
 
@@ -212,6 +290,8 @@ async function engineRequest(command) {
     throw new Error("Engine is not running");
   }
 
+  const id = String(nextRequestId++);
+
   return new Promise((resolve, reject) => {
     const pending = {
       resolve,
@@ -220,25 +300,17 @@ async function engineRequest(command) {
     };
 
     pending.timeout = setTimeout(() => {
-      const index = pendingEngineRequests.indexOf(pending);
-
-      if (index !== -1) {
-        pendingEngineRequests.splice(index, 1);
+      if (pendingEngineRequests.delete(id)) {
+        reject(new Error("Engine request timed out"));
       }
-
-      reject(new Error("Engine request timed out"));
     }, 15000);
 
-    pendingEngineRequests.push(pending);
+    pendingEngineRequests.set(id, pending);
 
-    engineProcess.stdin.write(`${command}\n`, (error) => {
-      if (error) {
-        const index = pendingEngineRequests.indexOf(pending);
+    const payload = JSON.stringify({ id, ...request });
 
-        if (index !== -1) {
-          pendingEngineRequests.splice(index, 1);
-        }
-
+    engineProcess.stdin.write(`${payload}\n`, (error) => {
+      if (error && pendingEngineRequests.delete(id)) {
         clearTimeout(pending.timeout);
         reject(error);
       }
@@ -250,31 +322,25 @@ function sendEngineCommand(command) {
   const allowedCommands = ["ping", "info", "scan", "exit"];
 
   if (!allowedCommands.includes(command)) {
-    throw new Error("Unsupported engine command");
+    return Promise.reject(new Error("Unsupported engine command"));
   }
 
-  if (
-    !engineProcess ||
-    engineProcess.killed ||
-    !engineProcess.stdin.writable
-  ) {
-    throw new Error("Engine is not running");
-  }
-
-  engineProcess.stdin.write(`${command}\n`);
-
-  return { status: "sent", command };
+  return engineRequest({ command });
 }
 
-function stopEngine() {
+async function stopEngine() {
   if (!engineProcess || engineProcess.killed) {
     return { status: "not_running" };
   }
 
+  const processToStop = engineProcess;
+
   try {
-    sendEngineCommand("exit");
+    await sendEngineCommand("exit");
   } catch {
-    engineProcess.kill();
+    if (!processToStop.killed) {
+      processToStop.kill();
+    }
   }
 
   return { status: "stopping" };
@@ -306,13 +372,37 @@ function createWindow() {
     );
   }
 
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isAllowedExternalUrl(url)) {
+      shell.openExternal(url).catch(() => {});
+    }
+
+    return { action: "deny" };
+  });
+
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (url !== mainWindow.webContents.getURL()) {
+      event.preventDefault();
+
+      if (isAllowedExternalUrl(url)) {
+        shell.openExternal(url).catch(() => {});
+      }
+    }
+  });
+
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
 }
 
-ipcMain.handle("engine:start", () => {
-  return startEngine();
+ipcMain.handle("engine:start", async () => {
+  const result = startEngine();
+
+  if (result.status === "already_running") {
+    return result;
+  }
+
+  return engineReadyPromise;
 });
 
 ipcMain.handle("engine:command", (_event, command) => {
@@ -321,6 +411,10 @@ ipcMain.handle("engine:command", (_event, command) => {
 
 ipcMain.handle("engine:stop", () => {
   return stopEngine();
+});
+
+ipcMain.handle("shell:openExternal", (_event, url) => {
+  return openExternalUrl(url);
 });
 
 ipcMain.handle("steam:scan", async () => {

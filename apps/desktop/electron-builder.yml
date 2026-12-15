@@ -1,0 +1,38 @@
+appId: com.vanta.desktop
+productName: VANTA
+
+directories:
+  output: release
+  buildResources: resources
+
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+
+win:
+  target:
+    - nsis
+    - portable
+  extraResources:
+    - from: ../../build/vanta-engine.exe
+      to: engine/vanta-engine.exe
+    - from: ../../trainers
+      to: trainers
+
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Utility
+  maintainer: Dawid Mucha <muchad721@gmail.com>
+  syncDesktopName: true
+  extraResources:
+    - from: ../../build/vanta-engine
+      to: engine/vanta-engine
+    - from: ../../trainers
+      to: trainers
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true

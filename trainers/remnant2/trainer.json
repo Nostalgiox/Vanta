@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "remnant2",
+  "name": "Remnant II",
+  "version": "0.1.0",
+  "author": "VANTA",
+  "steamAppIds": ["1282100"],
+  "executables": {
+    "windows": ["Remnant2-Win64-Shipping.exe"],
+    "linux": ["Remnant2-Win64-Shipping.exe"]
+  },
+  "features": [
+    {
+      "id": "infinite-health",
+      "name": "Infinite Health",
+      "description": "Keeps player health at maximum.",
+      "type": "toggle",
+      "actions": []
+    },
+    {
+      "id": "infinite-ammo",
+      "name": "Infinite Ammo",
+      "description": "Prevents ammunition from being consumed.",
+      "type": "toggle",
+      "actions": []
+    },
+    {
+      "id": "no-reload",
+      "name": "No Reload",
+      "description": "Removes the need to reload weapons.",
+      "type": "toggle",
+      "actions": []
+    },
+    {
+      "id": "unlimited-scrap",
+      "name": "Unlimited Scrap",
+      "description": "Keeps scrap resources from decreasing.",
+      "type": "toggle",
+      "actions": []
+    }
+  ]
+}

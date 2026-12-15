@@ -5,6 +5,7 @@ import { Topbar } from "./Topbar";
 
 import { Dashboard } from "../../pages/Dashboard";
 import { GameLibrary } from "../../pages/GameLibrary";
+import { Trainers } from "../../pages/Trainers";
 import EngineDiagnostics from "../dashboard/EngineDiagnostics";
 import { useEngineStore } from "../../stores/useEngineStore";
 import { useSteamStore } from "../../stores/useSteamStore";
@@ -39,17 +40,7 @@ export function AppLayout() {
 
           {activePage === "Game Library" && <GameLibrary />}
 
-          {activePage === "Trainers" && (
-            <div>
-              <h1 className="text-3xl font-semibold text-white">
-                Trainers
-              </h1>
-
-              <p className="mt-2 text-sm text-[#92979B]">
-                Your installed game trainers will appear here.
-              </p>
-            </div>
-          )}
+          {activePage === "Trainers" && <Trainers />}
 
           {activePage === "Engine Diagnostics" && (
             <EngineDiagnostics />

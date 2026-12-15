@@ -173,7 +173,18 @@ namespace vanta::steam
 
     VdfNode VdfParser::parse(const std::string &content)
     {
-        const auto tokens = tokenize(content);
+        std::string normalized = content;
+
+        // Usuń znacznik UTF-8 BOM, jeśli plik został zapisany z BOM.
+        if (normalized.size() >= 3 &&
+            static_cast<unsigned char>(normalized[0]) == 0xEF &&
+            static_cast<unsigned char>(normalized[1]) == 0xBB &&
+            static_cast<unsigned char>(normalized[2]) == 0xBF)
+        {
+            normalized.erase(0, 3);
+        }
+
+        const auto tokens = tokenize(normalized);
 
         std::size_t position = 0;
 

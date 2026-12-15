@@ -59,20 +59,26 @@ Vanta/
 
 ### Requirements
 
-- Node.js
-- npm
-- C++20 compatible compiler
-- CMake
-- Ninja
+- Node.js 22+ and npm
 - Git
+- CMake 3.20+
+- Ninja
+- C++20 compatible compiler:
+  - Linux: GCC or Clang
+  - Windows: Visual Studio 2022 Build Tools (MSVC). Run the commands from a
+    Developer Command Prompt (or run `vcvars64.bat`) so `cl.exe` is available
+    to CMake/Ninja.
 
-### Frontend
+### Desktop application
 
 ```bash
 cd apps/desktop
 npm install
 npm run dev
 ```
+
+`npm run dev` builds the native engine first (`predev`), then starts Vite and
+Electron.
 
 ### Native Engine
 
@@ -86,8 +92,40 @@ cmake --build build
 Run the engine:
 
 ```bash
-./build/vanta-engine
+./build/vanta-engine          # Linux
+.\build\vanta-engine.exe      # Windows
 ```
+
+The engine also accepts JSON lines on standard input, for example:
+
+```json
+{"id":"1","command":"ping"}
+{"id":"2","command":"scan"}
+```
+
+### Tests and checks
+
+Run from `apps/desktop`:
+
+```bash
+npm run engine:test
+npm run lint
+npm run build
+```
+
+### Packaging
+
+Run on the target operating system (the engine binary is built for the host
+platform):
+
+```bash
+npm run package:linux   # AppImage + .deb in apps/desktop/release
+npm run package:win     # NSIS installer + portable .exe in apps/desktop/release
+npm run package:dir     # unpacked application without installers
+```
+
+GitHub Actions runs engine tests, lint, frontend build and packaging on both
+Ubuntu and Windows runners (`.github/workflows/ci.yml`).
 
 ## Roadmap
 

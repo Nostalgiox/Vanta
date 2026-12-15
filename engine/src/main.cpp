@@ -1,13 +1,15 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <limits>
-#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "vanta/json/Json.hpp"
+#include "vanta/process/ProcessManager.hpp"
 #include "vanta/steam/SteamAppClassifier.hpp"
 #include "vanta/steam/SteamScanner.hpp"
 
@@ -22,548 +24,25 @@
 namespace
 {
 
+    using vanta::json::JsonParser;
+    using vanta::json::JsonValue;
+
     std::string escapeJson(const std::string &value)
     {
-        std::string result;
-
-        for (const unsigned char character : value)
-        {
-            switch (character)
-            {
-            case '"':
-                result += "\\\"";
-                break;
-            case '\\':
-                result += "\\\\";
-                break;
-            case '\b':
-                result += "\\b";
-                break;
-            case '\f':
-                result += "\\f";
-                break;
-            case '\n':
-                result += "\\n";
-                break;
-            case '\r':
-                result += "\\r";
-                break;
-            case '\t':
-                result += "\\t";
-                break;
-            default:
-                if (character < 0x20)
-                {
-                    const char hex[] = "0123456789abcdef";
-                    result += "\\u00";
-                    result += hex[(character >> 4) & 0x0F];
-                    result += hex[character & 0x0F];
-                }
-                else
-                {
-                    result += static_cast<char>(character);
-                }
-            }
-        }
-
-        return result;
+        return vanta::json::escapeString(value);
     }
 
-    struct JsonValue
+    std::string pathToUtf8(const std::filesystem::path &path)
     {
-        enum class Type
-        {
-            Null,
-            Boolean,
-            Number,
-            String,
-            Array,
-            Object
-        };
-
-        Type type = Type::Null;
-        bool boolean = false;
-        double number = 0.0;
-        std::string string;
-        std::vector<JsonValue> array;
-        std::map<std::string, JsonValue> object;
-
-        const JsonValue *get(const std::string &key) const
-        {
-            if (type != Type::Object)
-            {
-                return nullptr;
-            }
-
-            const auto it = object.find(key);
-
-            return it == object.end() ? nullptr : &it->second;
-        }
-    };
-
-    void appendUtf8(std::string &output, unsigned int codePoint)
-    {
-        if (codePoint <= 0x7F)
-        {
-            output += static_cast<char>(codePoint);
-        }
-        else if (codePoint <= 0x7FF)
-        {
-            output += static_cast<char>(0xC0 | (codePoint >> 6));
-            output += static_cast<char>(0x80 | (codePoint & 0x3F));
-        }
-        else if (codePoint <= 0xFFFF)
-        {
-            output += static_cast<char>(0xE0 | (codePoint >> 12));
-            output += static_cast<char>(0x80 | ((codePoint >> 6) & 0x3F));
-            output += static_cast<char>(0x80 | (codePoint & 0x3F));
-        }
-        else
-        {
-            output += static_cast<char>(0xF0 | (codePoint >> 18));
-            output += static_cast<char>(0x80 | ((codePoint >> 12) & 0x3F));
-            output += static_cast<char>(0x80 | ((codePoint >> 6) & 0x3F));
-            output += static_cast<char>(0x80 | (codePoint & 0x3F));
-        }
+#if defined(__cpp_char8_t)
+        const std::u8string value = path.u8string();
+        return std::string(
+            reinterpret_cast<const char *>(value.data()),
+            value.size());
+#else
+        return path.u8string();
+#endif
     }
-
-    class JsonParser
-    {
-    public:
-        explicit JsonParser(const std::string &input)
-            : input(input)
-        {
-        }
-
-        JsonValue parse()
-        {
-            skipWhitespace();
-
-            JsonValue value = parseValue();
-
-            skipWhitespace();
-
-            if (position != input.size())
-            {
-                fail("unexpected trailing characters");
-            }
-
-            return value;
-        }
-
-    private:
-        const std::string &input;
-        std::size_t position = 0;
-
-        [[noreturn]] void fail(const std::string &message) const
-        {
-            throw std::runtime_error(message);
-        }
-
-        void skipWhitespace()
-        {
-            while (position < input.size() &&
-                   std::isspace(static_cast<unsigned char>(input[position])))
-            {
-                ++position;
-            }
-        }
-
-        char peek() const
-        {
-            if (position >= input.size())
-            {
-                fail("unexpected end of input");
-            }
-
-            return input[position];
-        }
-
-        char consume()
-        {
-            const char character = peek();
-            ++position;
-            return character;
-        }
-
-        void expect(char expected)
-        {
-            if (consume() != expected)
-            {
-                fail("unexpected character");
-            }
-        }
-
-        void expectLiteral(const std::string &literal)
-        {
-            if (input.compare(position, literal.size(), literal) != 0)
-            {
-                fail("invalid literal");
-            }
-
-            position += literal.size();
-        }
-
-        JsonValue parseValue()
-        {
-            skipWhitespace();
-
-            const char character = peek();
-
-            if (character == '{')
-            {
-                return parseObject();
-            }
-
-            if (character == '[')
-            {
-                return parseArray();
-            }
-
-            if (character == '"')
-            {
-                JsonValue value;
-                value.type = JsonValue::Type::String;
-                value.string = parseString();
-                return value;
-            }
-
-            if (character == 't')
-            {
-                expectLiteral("true");
-
-                JsonValue value;
-                value.type = JsonValue::Type::Boolean;
-                value.boolean = true;
-                return value;
-            }
-
-            if (character == 'f')
-            {
-                expectLiteral("false");
-
-                JsonValue value;
-                value.type = JsonValue::Type::Boolean;
-                value.boolean = false;
-                return value;
-            }
-
-            if (character == 'n')
-            {
-                expectLiteral("null");
-                return JsonValue{};
-            }
-
-            if (character == '-' ||
-                std::isdigit(static_cast<unsigned char>(character)))
-            {
-                return parseNumber();
-            }
-
-            fail("unexpected token");
-        }
-
-        JsonValue parseNumber()
-        {
-            const std::size_t start = position;
-
-            if (peek() == '-')
-            {
-                ++position;
-            }
-
-            if (position >= input.size() ||
-                !std::isdigit(static_cast<unsigned char>(peek())))
-            {
-                fail("invalid number");
-            }
-
-            while (position < input.size() &&
-                   std::isdigit(static_cast<unsigned char>(peek())))
-            {
-                ++position;
-            }
-
-            if (position < input.size() && peek() == '.')
-            {
-                ++position;
-
-                if (position >= input.size() ||
-                    !std::isdigit(static_cast<unsigned char>(peek())))
-                {
-                    fail("invalid number");
-                }
-
-                while (position < input.size() &&
-                       std::isdigit(static_cast<unsigned char>(peek())))
-                {
-                    ++position;
-                }
-            }
-
-            if (position < input.size() &&
-                (peek() == 'e' || peek() == 'E'))
-            {
-                ++position;
-
-                if (position < input.size() &&
-                    (peek() == '+' || peek() == '-'))
-                {
-                    ++position;
-                }
-
-                if (position >= input.size() ||
-                    !std::isdigit(static_cast<unsigned char>(peek())))
-                {
-                    fail("invalid number");
-                }
-
-                while (position < input.size() &&
-                       std::isdigit(static_cast<unsigned char>(peek())))
-                {
-                    ++position;
-                }
-            }
-
-            const std::string token = input.substr(start, position - start);
-
-            char *end = nullptr;
-            const double number = std::strtod(token.c_str(), &end);
-
-            if (!end || *end != '\0')
-            {
-                fail("invalid number");
-            }
-
-            JsonValue value;
-            value.type = JsonValue::Type::Number;
-            value.number = number;
-            return value;
-        }
-
-        unsigned int parseHex4()
-        {
-            if (position + 4 > input.size())
-            {
-                fail("invalid unicode escape");
-            }
-
-            unsigned int value = 0;
-
-            for (int i = 0; i < 4; ++i)
-            {
-                const char character = input[position++];
-
-                value <<= 4;
-
-                if (character >= '0' && character <= '9')
-                {
-                    value |= static_cast<unsigned int>(character - '0');
-                }
-                else if (character >= 'a' && character <= 'f')
-                {
-                    value |= static_cast<unsigned int>(character - 'a' + 10);
-                }
-                else if (character >= 'A' && character <= 'F')
-                {
-                    value |= static_cast<unsigned int>(character - 'A' + 10);
-                }
-                else
-                {
-                    fail("invalid unicode escape");
-                }
-            }
-
-            return value;
-        }
-
-        std::string parseString()
-        {
-            expect('"');
-
-            std::string result;
-
-            while (true)
-            {
-                if (position >= input.size())
-                {
-                    fail("unterminated string");
-                }
-
-                const char character = input[position++];
-
-                if (character == '"')
-                {
-                    break;
-                }
-
-                if (static_cast<unsigned char>(character) < 0x20)
-                {
-                    fail("control character in string");
-                }
-
-                if (character != '\\')
-                {
-                    result += character;
-                    continue;
-                }
-
-                if (position >= input.size())
-                {
-                    fail("unterminated escape");
-                }
-
-                const char escaped = input[position++];
-
-                switch (escaped)
-                {
-                case '"':
-                    result += '"';
-                    break;
-                case '\\':
-                    result += '\\';
-                    break;
-                case '/':
-                    result += '/';
-                    break;
-                case 'b':
-                    result += '\b';
-                    break;
-                case 'f':
-                    result += '\f';
-                    break;
-                case 'n':
-                    result += '\n';
-                    break;
-                case 'r':
-                    result += '\r';
-                    break;
-                case 't':
-                    result += '\t';
-                    break;
-                case 'u':
-                {
-                    unsigned int codePoint = parseHex4();
-
-                    if (codePoint >= 0xD800 && codePoint <= 0xDBFF)
-                    {
-                        if (position + 2 > input.size() ||
-                            input[position] != '\\' ||
-                            input[position + 1] != 'u')
-                        {
-                            fail("invalid surrogate pair");
-                        }
-
-                        position += 2;
-
-                        const unsigned int low = parseHex4();
-
-                        if (low < 0xDC00 || low > 0xDFFF)
-                        {
-                            fail("invalid surrogate pair");
-                        }
-
-                        codePoint = 0x10000 +
-                                    ((codePoint - 0xD800) << 10) +
-                                    (low - 0xDC00);
-                    }
-                    else if (codePoint >= 0xDC00 && codePoint <= 0xDFFF)
-                    {
-                        fail("invalid surrogate pair");
-                    }
-
-                    appendUtf8(result, codePoint);
-                    break;
-                }
-                default:
-                    fail("invalid escape");
-                }
-            }
-
-            return result;
-        }
-
-        JsonValue parseArray()
-        {
-            expect('[');
-
-            JsonValue value;
-            value.type = JsonValue::Type::Array;
-
-            skipWhitespace();
-
-            if (peek() == ']')
-            {
-                ++position;
-                return value;
-            }
-
-            while (true)
-            {
-                value.array.push_back(parseValue());
-
-                skipWhitespace();
-
-                const char character = consume();
-
-                if (character == ']')
-                {
-                    break;
-                }
-
-                if (character != ',')
-                {
-                    fail("expected ',' or ']'");
-                }
-            }
-
-            return value;
-        }
-
-        JsonValue parseObject()
-        {
-            expect('{');
-
-            JsonValue value;
-            value.type = JsonValue::Type::Object;
-
-            skipWhitespace();
-
-            if (peek() == '}')
-            {
-                ++position;
-                return value;
-            }
-
-            while (true)
-            {
-                skipWhitespace();
-
-                const std::string key = parseString();
-
-                skipWhitespace();
-                expect(':');
-
-                value.object[key] = parseValue();
-
-                skipWhitespace();
-
-                const char character = consume();
-
-                if (character == '}')
-                {
-                    break;
-                }
-
-                if (character != ',')
-                {
-                    fail("expected ',' or '}'");
-                }
-            }
-
-            return value;
-        }
-    };
 
     std::string makeIdField(const JsonValue *idValue)
     {
@@ -583,6 +62,31 @@ namespace
             << escapeJson(message)
             << "\"}"
             << std::endl;
+    }
+
+    void printProcessObject(const vanta::process::ProcessInfo &process)
+    {
+        std::cout
+            << "{"
+            << "\"pid\":" << process.pid << ","
+            << "\"name\":\"" << escapeJson(process.name) << "\","
+            << "\"path\":\"" << escapeJson(process.path) << "\""
+            << "}";
+    }
+
+    void printAttachedProcess(const vanta::process::ProcessManager &manager)
+    {
+        if (manager.attachedPid() < 0)
+        {
+            std::cout << "null";
+            return;
+        }
+
+        std::cout
+            << "{"
+            << "\"pid\":" << manager.attachedPid() << ","
+            << "\"name\":\"" << escapeJson(manager.attachedName()) << "\""
+            << "}";
     }
 
     void scanSteam(const std::string &idField)
@@ -617,9 +121,9 @@ namespace
                     << "\"installDirectory\":\""
                     << escapeJson(app.installDirectory) << "\","
                     << "\"libraryPath\":\""
-                    << escapeJson(app.libraryPath.string()) << "\","
+                    << escapeJson(pathToUtf8(app.libraryPath)) << "\","
                     << "\"installPath\":\""
-                    << escapeJson(app.installPath.string()) << "\""
+                    << escapeJson(pathToUtf8(app.installPath)) << "\""
                     << "}";
             }
 
@@ -689,11 +193,89 @@ namespace
             << std::endl;
     }
 
+    void listProcesses(
+        const vanta::process::ProcessManager &manager,
+        const std::string &idField)
+    {
+        try
+        {
+            const auto processes = manager.list();
+
+            std::cout << "{" << idField << "\"status\":\"ok\",\"processes\":[";
+
+            for (std::size_t i = 0; i < processes.size(); ++i)
+            {
+                if (i > 0)
+                {
+                    std::cout << ",";
+                }
+
+                printProcessObject(processes[i]);
+            }
+
+            std::cout << "]}" << std::endl;
+        }
+        catch (const std::exception &error)
+        {
+            printError(idField, error.what());
+        }
+    }
+
+    void attachProcess(
+        vanta::process::ProcessManager &manager,
+        const JsonValue &request,
+        const std::string &idField)
+    {
+        const JsonValue *pidValue = request.get("pid");
+
+        if (!pidValue ||
+            pidValue->type != JsonValue::Type::Number ||
+            std::floor(pidValue->number) != pidValue->number ||
+            pidValue->number <= 0 ||
+            pidValue->number > static_cast<double>(std::numeric_limits<int>::max()))
+        {
+            printError(idField, "invalid_pid");
+            return;
+        }
+
+        try
+        {
+            const auto process = manager.attach(
+                static_cast<int>(pidValue->number));
+
+            std::cout << "{" << idField << "\"status\":\"ok\",\"process\":";
+            printProcessObject(process);
+            std::cout << "}" << std::endl;
+        }
+        catch (const std::exception &error)
+        {
+            printError(idField, error.what());
+        }
+    }
+
+    void detachProcess(
+        vanta::process::ProcessManager &manager,
+        const std::string &idField)
+    {
+        if (!manager.detach())
+        {
+            printError(idField, "not_attached");
+            return;
+        }
+
+        std::cout
+            << "{" << idField
+            << "\"status\":\"ok\",\"message\":\"detached\"}"
+            << std::endl;
+    }
+
 }
 
 int main()
 {
     std::string input;
+
+    vanta::process::ProcessManager processManager;
 
     std::cout
         << "{\"event\":\"engine_ready\","
@@ -757,8 +339,10 @@ int main()
                 << "{" << idField
                 << "\"status\":\"ok\","
                 << "\"platform\":\"" << VANTA_PLATFORM << "\","
-                << "\"version\":\"0.1.0\"}"
-                << std::endl;
+                << "\"version\":\"0.1.0\","
+                << "\"attached\":";
+            printAttachedProcess(processManager);
+            std::cout << "}" << std::endl;
         }
         else if (command == "scan")
         {
@@ -767,6 +351,18 @@ int main()
         else if (command == "classify")
         {
             classifyApp(request, idField);
+        }
+        else if (command == "processes")
+        {
+            listProcesses(processManager, idField);
+        }
+        else if (command == "attach")
+        {
+            attachProcess(processManager, request, idField);
+        }
+        else if (command == "detach")
+        {
+            detachProcess(processManager, idField);
         }
         else if (command == "exit")
         {

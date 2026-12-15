@@ -7,6 +7,7 @@ const readline = require("node:readline");
 const SteamCacheService = require("./services/steam/SteamCacheService.cjs");
 const SteamStoreService = require("./services/steam/SteamStoreService.cjs");
 const SteamService = require("./services/steam/SteamService.cjs");
+const TrainerCatalogService = require("./services/trainers/TrainerCatalogService.cjs");
 
 let mainWindow = null;
 let engineProcess = null;
@@ -31,6 +32,22 @@ const storeService = new SteamStoreService(cacheService);
 const steamService = new SteamService(
   storeService,
   engineRequest
+);
+
+function getTrainersDirectory() {
+  if (process.env.VANTA_TRAINERS_DIR) {
+    return path.resolve(process.env.VANTA_TRAINERS_DIR);
+  }
+
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, "trainers");
+  }
+
+  return path.resolve(__dirname, "../../../trainers");
+}
+
+const trainerCatalogService = new TrainerCatalogService(
+  getTrainersDirectory()
 );
 
 function getEnginePath() {
@@ -247,8 +264,16 @@ function validateEngineRequest(request) {
     return false;
   }
 
-  if (["ping", "info", "scan", "exit"].includes(request.command)) {
+  if (["ping", "info", "scan", "exit", "processes", "detach"].includes(request.command)) {
     return true;
+  }
+
+  if (request.command === "attach") {
+    return (
+      Number.isInteger(request.pid) &&
+      request.pid > 0 &&
+      request.pid <= 2147483647
+    );
   }
 
   if (request.command !== "classify") {
@@ -346,6 +371,12 @@ async function stopEngine() {
   return { status: "stopping" };
 }
 
+function getWindowIconPath() {
+  return app.isPackaged
+    ? path.join(__dirname, "../dist/icon.png")
+    : path.join(__dirname, "../public/icon.png");
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -354,6 +385,7 @@ function createWindow() {
     minHeight: 700,
     backgroundColor: "#101112",
     title: "VANTA",
+    icon: getWindowIconPath(),
     autoHideMenuBar: true,
 
     webPreferences: {
@@ -415,6 +447,44 @@ ipcMain.handle("engine:stop", () => {
 
 ipcMain.handle("shell:openExternal", (_event, url) => {
   return openExternalUrl(url);
+});
+
+ipcMain.handle("trainers:list", () => {
+  return trainerCatalogService.list();
+});
+
+ipcMain.handle("processes:list", async () => {
+  const result = await engineRequest({ command: "processes" });
+
+  if (result.status !== "ok" || !Array.isArray(result.processes)) {
+    throw new Error(result.message || "Failed to list processes");
+  }
+
+  return result.processes;
+});
+
+ipcMain.handle("processes:attach", async (_event, pid) => {
+  if (!Number.isInteger(pid) || pid <= 0 || pid > 2147483647) {
+    throw new Error("invalid_pid");
+  }
+
+  const result = await engineRequest({ command: "attach", pid });
+
+  if (result.status !== "ok" || !result.process) {
+    throw new Error(result.message || "attach_failed");
+  }
+
+  return result.process;
+});
+
+ipcMain.handle("processes:detach", async () => {
+  const result = await engineRequest({ command: "detach" });
+
+  if (result.status !== "ok") {
+    throw new Error(result.message || "not_attached");
+  }
+
+  return { status: "ok" };
 });
 
 ipcMain.handle("steam:scan", async () => {

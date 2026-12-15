@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "geometry-dash",
+  "name": "Geometry Dash",
+  "version": "0.1.0",
+  "author": "VANTA",
+  "steamAppIds": ["322170"],
+  "executables": {
+    "windows": ["GeometryDash.exe"],
+    "linux": []
+  },
+  "features": [
+    {
+      "id": "practice-mode",
+      "name": "Practice Mode",
+      "description": "Enables practice mode features during gameplay.",
+      "type": "toggle",
+      "actions": []
+    },
+    {
+      "id": "no-death",
+      "name": "No Death",
+      "description": "Prevents the player from dying on obstacles.",
+      "type": "toggle",
+      "actions": []
+    },
+    {
+      "id": "custom-speed",
+      "name": "Custom Speed",
+      "description": "Allows adjusting game speed.",
+      "type": "value",
+      "actions": []
+    }
+  ]
+}

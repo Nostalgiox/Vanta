@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "elden-ring",
+  "name": "Elden Ring",
+  "version": "0.1.0",
+  "author": "VANTA",
+  "steamAppIds": ["1245620"],
+  "executables": {
+    "windows": ["eldenring.exe"],
+    "linux": ["eldenring.exe"]
+  },
+  "features": [
+    {
+      "id": "infinite-hp",
+      "name": "Infinite HP",
+      "description": "Keeps player health at maximum.",
+      "type": "toggle",
+      "actions": []
+    },
+    {
+      "id": "infinite-fp",
+      "name": "Infinite FP",
+      "description": "Keeps focus points at maximum.",
+      "type": "toggle",
+      "actions": []
+    },
+    {
+      "id": "infinite-stamina",
+      "name": "Infinite Stamina",
+      "description": "Keeps stamina at maximum.",
+      "type": "toggle",
+      "actions": []
+    },
+    {
+      "id": "no-rune-loss",
+      "name": "No Rune Loss",
+      "description": "Prevents losing runes on death.",
+      "type": "toggle",
+      "actions": []
+    }
+  ]
+}

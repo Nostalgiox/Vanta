@@ -77,6 +77,46 @@ interface EngineError {
   raw?: string;
 }
 
+interface TrainerExecutables {
+  windows?: string[];
+  linux?: string[];
+}
+
+interface TrainerFeature {
+  id: string;
+  name: string;
+  description?: string;
+  type?: "toggle" | "value" | "hotkey";
+  actions?: unknown[];
+}
+
+interface TrainerManifest {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  version?: string;
+  author?: string;
+  steamAppIds: string[];
+  executables: TrainerExecutables;
+  features: TrainerFeature[];
+}
+
+interface TrainerCatalogError {
+  directory: string;
+  message: string;
+}
+
+interface TrainerCatalogResult {
+  trainers: TrainerManifest[];
+  errors: TrainerCatalogError[];
+}
+
+interface ProcessInfo {
+  pid: number;
+  name: string;
+  path: string;
+}
+
 interface VantaAPI {
   isElectron: boolean;
 
@@ -94,6 +134,14 @@ interface VantaAPI {
   scanSteam: () => Promise<SteamScanResult>;
 
   openExternal: (url: string) => Promise<{ status: string }>;
+
+  listTrainers: () => Promise<TrainerCatalogResult>;
+
+  listProcesses: () => Promise<ProcessInfo[]>;
+
+  attachProcess: (pid: number) => Promise<ProcessInfo>;
+
+  detachProcess: () => Promise<{ status: string }>;
 
   onEngineMessage: (
     callback: (message: EngineMessage) => void

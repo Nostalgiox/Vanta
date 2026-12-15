@@ -27,6 +27,22 @@ contextBridge.exposeInMainWorld("vanta", {
     return ipcRenderer.invoke("shell:openExternal", url);
   },
 
+  listTrainers: () => {
+    return ipcRenderer.invoke("trainers:list");
+  },
+
+  listProcesses: () => {
+    return ipcRenderer.invoke("processes:list");
+  },
+
+  attachProcess: (pid) => {
+    return ipcRenderer.invoke("processes:attach", pid);
+  },
+
+  detachProcess: () => {
+    return ipcRenderer.invoke("processes:detach");
+  },
+
   onEngineMessage: (callback) => {
     const listener = (_event, message) => callback(message);
 

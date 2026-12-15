@@ -1,18 +1,42 @@
-
 #include "vanta/steam/SteamScanner.hpp"
 #include "vanta/steam/VdfParser.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <stdexcept>
-#include <iterator>
+#include <system_error>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <cwchar>
+#endif
 
 namespace vanta::steam
 {
 
     namespace
     {
+
+        std::filesystem::path pathFromUtf8(const std::string &value)
+        {
+#if defined(__cpp_char8_t)
+            return std::filesystem::path(std::u8string(
+                reinterpret_cast<const char8_t *>(value.data()),
+                value.size()));
+#else
+            return std::filesystem::u8path(value);
+#endif
+        }
 
         std::string readFile(const std::filesystem::path &path)
         {
@@ -44,6 +68,135 @@ namespace vanta::steam
             return error ? path.lexically_normal() : result;
         }
 
+        bool hasLibraryConfiguration(const std::filesystem::path &candidate)
+        {
+            std::error_code error;
+
+            return std::filesystem::exists(
+                       candidate / "steamapps" / "libraryfolders.vdf",
+                       error) &&
+                   !error;
+        }
+
+#ifdef _WIN32
+
+        bool isSteamInstallation(const std::filesystem::path &candidate)
+        {
+            std::error_code error;
+
+            if (std::filesystem::exists(candidate / L"steam.exe", error) && !error)
+            {
+                return true;
+            }
+
+            error.clear();
+
+            return hasLibraryConfiguration(candidate);
+        }
+
+        std::filesystem::path readRegistryPath(
+            HKEY root,
+            const wchar_t *subKey,
+            const wchar_t *valueName)
+        {
+            DWORD type = 0;
+            DWORD size = 0;
+
+            LONG status = RegGetValueW(
+                root,
+                subKey,
+                valueName,
+                RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                &type,
+                nullptr,
+                &size);
+
+            if (status != ERROR_SUCCESS || size == 0)
+            {
+                return {};
+            }
+
+            std::wstring buffer(size / sizeof(wchar_t), L'\0');
+
+            status = RegGetValueW(
+                root,
+                subKey,
+                valueName,
+                RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                &type,
+                buffer.data(),
+                &size);
+
+            if (status != ERROR_SUCCESS)
+            {
+                return {};
+            }
+
+            buffer.resize(wcslen(buffer.c_str()));
+
+            if (buffer.empty())
+            {
+                return {};
+            }
+
+            return std::filesystem::path(buffer);
+        }
+
+        std::filesystem::path detectWindowsSteam()
+        {
+            struct RegistryLocation
+            {
+                HKEY root;
+                const wchar_t *key;
+                const wchar_t *value;
+            };
+
+            static const RegistryLocation locations[] = {
+                {HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath"},
+                {HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOW6432Node\\Valve\\Steam", L"InstallPath"},
+                {HKEY_LOCAL_MACHINE, L"SOFTWARE\\Valve\\Steam", L"InstallPath"},
+            };
+
+            for (const auto &location : locations)
+            {
+                const auto candidate = readRegistryPath(
+                    location.root,
+                    location.key,
+                    location.value);
+
+                if (!candidate.empty() && isSteamInstallation(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            const wchar_t *environmentVariables[] = {
+                L"ProgramFiles(x86)",
+                L"ProgramFiles",
+                L"ProgramW6432"};
+
+            for (const wchar_t *variable : environmentVariables)
+            {
+                const wchar_t *value = _wgetenv(variable);
+
+                if (!value || !*value)
+                {
+                    continue;
+                }
+
+                const auto candidate = std::filesystem::path(value) / L"Steam";
+
+                if (isSteamInstallation(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            return {};
+        }
+
+#endif
+
     }
 
     SteamScanner::SteamScanner() = default;
@@ -53,23 +206,16 @@ namespace vanta::steam
         steamPath.clear();
 
 #ifdef _WIN32
-        const char *programFiles = std::getenv("PROGRAMFILES(X86)");
+        const auto detected = detectWindowsSteam();
 
-        if (programFiles)
+        if (detected.empty())
         {
-            const auto candidate =
-                std::filesystem::path(programFiles) / "Steam";
-
-            if (std::filesystem::exists(candidate / "steam.exe"))
-            {
-                steamPath = normalizePath(candidate);
-                return true;
-            }
+            return false;
         }
 
-        return false;
-
-#elif __linux__
+        steamPath = normalizePath(detected);
+        return true;
+#elif defined(__linux__)
         const char *home = std::getenv("HOME");
 
         if (!home)
@@ -87,8 +233,7 @@ namespace vanta::steam
 
         for (const auto &candidate : candidates)
         {
-            if (std::filesystem::exists(
-                    candidate / "steamapps/libraryfolders.vdf"))
+            if (hasLibraryConfiguration(candidate))
             {
                 steamPath = normalizePath(candidate);
                 return true;
@@ -143,10 +288,13 @@ namespace vanta::steam
                 continue;
             }
 
-            const auto libraryPath = normalizePath(path);
+            const auto libraryPath = normalizePath(pathFromUtf8(path));
             const auto steamApps = libraryPath / "steamapps";
 
-            if (std::filesystem::is_directory(steamApps) &&
+            std::error_code error;
+
+            if (std::filesystem::is_directory(steamApps, error) &&
+                !error &&
                 uniqueLibraries.insert(libraryPath).second)
             {
                 libraries.push_back(libraryPath);
@@ -154,8 +302,10 @@ namespace vanta::steam
         }
 
         const auto mainLibrary = normalizePath(steamPath);
+        std::error_code error;
 
-        if (std::filesystem::is_directory(mainLibrary / "steamapps") &&
+        if (std::filesystem::is_directory(mainLibrary / "steamapps", error) &&
+            !error &&
             uniqueLibraries.insert(mainLibrary).second)
         {
             libraries.push_back(mainLibrary);
@@ -171,23 +321,50 @@ namespace vanta::steam
 
         const auto steamApps = libraryPath / "steamapps";
 
-        if (!std::filesystem::is_directory(steamApps))
+        std::error_code directoryError;
+
+        if (!std::filesystem::is_directory(steamApps, directoryError) ||
+            directoryError)
         {
             return apps;
         }
 
-        for (const auto &entry :
-             std::filesystem::directory_iterator(steamApps))
+        std::error_code iteratorError;
+        std::filesystem::directory_iterator iterator(steamApps, iteratorError);
+
+        if (iteratorError)
         {
-            if (!entry.is_regular_file())
+            return apps;
+        }
+
+        for (const auto &entry : iterator)
+        {
+            std::error_code entryError;
+
+            if (!entry.is_regular_file(entryError) || entryError)
             {
                 continue;
             }
 
             const auto filename = entry.path().filename().string();
 
-            if (filename.rfind("appmanifest_", 0) != 0 ||
-                entry.path().extension() != ".acf")
+            if (filename.rfind("appmanifest_", 0) != 0)
+            {
+                continue;
+            }
+
+            std::string extension = entry.path().extension().string();
+
+            std::transform(
+                extension.begin(),
+                extension.end(),
+                extension.begin(),
+                [](unsigned char character)
+                {
+                    return static_cast<char>(std::tolower(character));
+                });
+
+            if (extension != ".acf")
             {
                 continue;
             }
@@ -214,9 +391,12 @@ namespace vanta::steam
                 }
 
                 const auto installPath =
-                    steamApps / "common" / installDirectory;
+                    steamApps / "common" / pathFromUtf8(installDirectory);
 
-                if (!std::filesystem::is_directory(installPath))
+                std::error_code installError;
+
+                if (!std::filesystem::is_directory(installPath, installError) ||
+                    installError)
                 {
                     continue;
                 }

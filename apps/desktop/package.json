@@ -2,16 +2,23 @@
   "name": "vanta-desktop",
   "private": true,
   "version": "0.1.0",
+  "description": "VANTA — native game trainer platform for single-player games.",
+  "author": "Dawid Mucha",
+  "homepage": "https://github.com/Nostalgiox/Vanta",
+  "desktopName": "vanta.desktop",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
     "engine:build": "cmake -S ../../engine -B ../../build -G Ninja && cmake --build ../../build",
-    "engine:test": "cmake --build ../../build --target vanta-classifier-tests && ctest --test-dir ../../build --output-on-failure",
+    "engine:test": "cmake --build ../../build && ctest --test-dir ../../build --output-on-failure",
     "predev": "npm run engine:build",
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron .\"",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "package:dir": "npm run engine:build && npm run build && electron-builder --dir",
+    "package:win": "npm run engine:build && npm run build && electron-builder --win",
+    "package:linux": "npm run engine:build && npm run build && electron-builder --linux"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -30,6 +37,7 @@
     "@vitejs/plugin-react": "^6.1.2",
     "concurrently": "^9.2.1",
     "electron": "^39.2.7",
+    "electron-builder": "^26.18.0",
     "eslint": "^10.14.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",

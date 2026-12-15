@@ -8,7 +8,15 @@ class SteamService {
     // 1. Skanujemy zainstalowane aplikacje Steam.
     const scanResult = await this.engineRequest({ command: "scan" });
 
-    if (scanResult.status !== "ok" || !Array.isArray(scanResult.apps)) {
+    if (scanResult.status !== "ok") {
+      throw new Error(
+        scanResult.message === "steam_not_found"
+          ? "Steam installation was not found."
+          : scanResult.message || "Steam scan failed."
+      );
+    }
+
+    if (!Array.isArray(scanResult.apps)) {
       throw new Error("Steam scanner returned an invalid response");
     }
 

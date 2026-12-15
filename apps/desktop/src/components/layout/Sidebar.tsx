@@ -7,6 +7,33 @@ import {
   Zap,
   Activity,
 } from "lucide-react";
+import { useEngineStore, type EngineStatus } from "../../stores/useEngineStore";
+
+const engineStatusDisplay: Record<
+  EngineStatus,
+  { dot: string; text: string; label: string }
+> = {
+  stopped: {
+    dot: "bg-[#92979B]",
+    text: "text-[#92979B]",
+    label: "Runtime stopped",
+  },
+  starting: {
+    dot: "bg-yellow-400",
+    text: "text-yellow-400",
+    label: "Runtime starting...",
+  },
+  running: {
+    dot: "bg-[#B5F34D]",
+    text: "text-[#92979B]",
+    label: "Runtime available",
+  },
+  error: {
+    dot: "bg-red-400",
+    text: "text-red-400",
+    label: "Runtime error",
+  },
+};
 
 export type Page =
   | "Dashboard"
@@ -28,6 +55,9 @@ const navigation = [
 ] as const;
 
 export function Sidebar({ activePage, onNavigate }: SidebarProps) {
+  const engineStatus = useEngineStore((state) => state.status);
+  const engineDisplay = engineStatusDisplay[engineStatus];
+
   return (
     <aside className="flex h-screen w-64 shrink-0 flex-col border-r border-white/[0.06] bg-[#131515] px-5 py-6">
       <div className="mb-12 flex items-center gap-3">
@@ -86,9 +116,9 @@ export function Sidebar({ activePage, onNavigate }: SidebarProps) {
           </p>
 
           <div className="mt-3 flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-[#92979B]" />
-            <span className="text-xs text-[#92979B]">
-              Runtime available
+            <span className={`h-2 w-2 rounded-full ${engineDisplay.dot}`} />
+            <span className={`text-xs ${engineDisplay.text}`}>
+              {engineDisplay.label}
             </span>
           </div>
         </div>

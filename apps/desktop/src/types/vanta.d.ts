@@ -1,5 +1,7 @@
 export {};
 
+declare global {
+
 type EngineCommand = "ping" | "info" | "scan" | "exit";
 
 interface SteamApp {
@@ -106,7 +108,6 @@ interface VantaAPI {
   ) => () => void;
 }
 
-declare global {
   interface Window {
     vanta: VantaAPI;
   }

@@ -8,111 +8,64 @@ import {
 } from "lucide-react";
 
 import { GameDetails, type Game } from "./GameDetails";
+import { useSteamStore } from "../stores/useSteamStore";
 
-// Pobieranie i przygotowanie danych z biblioteki Steam.
-async function fetchSteamGames(): Promise<Game[]> {
-  const result = await window.vanta.scanSteam();
+// Przygotowanie danych aplikacji Steam do widoku biblioteki.
+function mapSteamAppToGame(app: ClassifiedSteamApp): Game {
+  const store = app.store;
 
-  if (result.status !== "ok") {
-    throw new Error(result.message || "Steam scan failed.");
-  }
+  return {
+    id: Number(app.appId),
+    steamAppId: Number(app.appId),
 
-  return result.games.map((app) => {
-    const store = app.store;
+    name: app.name,
 
-    return {
-      id: Number(app.appId),
-      steamAppId: Number(app.appId),
+    category:
+      store?.genres?.map((genre) => genre.description).join(", ") ||
+      "Steam Game",
 
-      name: app.name,
+    status: "Installed",
 
-      category:
-        store?.genres?.map((genre) => genre.description).join(", ") ||
-        "Steam Game",
+    image:
+      store?.headerImage ||
+      `https://cdn.cloudflare.steamstatic.com/steam/apps/${app.appId}/header.jpg`,
 
-      status: "Installed",
+    description:
+      store?.description ||
+      store?.detailedDescription ||
+      "No description available.",
 
-      image:
-        store?.headerImage ||
-        `https://cdn.cloudflare.steamstatic.com/steam/apps/${app.appId}/header.jpg`,
+    features: [],
 
-      description:
-        store?.description ||
-        store?.detailedDescription ||
-        "No description available.",
-
-      features: [],
-
-      installDirectory: app.installDirectory,
-      installPath: app.installPath,
-      libraryPath: app.libraryPath,
-    };
-  });
+    installDirectory: app.installDirectory,
+    installPath: app.installPath,
+    libraryPath: app.libraryPath,
+  };
 }
 
 export function GameLibrary() {
   const [search, setSearch] = useState("");
-  const [games, setGames] = useState<Game[]>([]);
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [lastScan, setLastScan] = useState<Date | null>(null);
+  const result = useSteamStore((state) => state.result);
+  const status = useSteamStore((state) => state.status);
+  const error = useSteamStore((state) => state.error);
+  const lastScan = useSteamStore((state) => state.lastScan);
+  const scan = useSteamStore((state) => state.scan);
 
-  // Ręczne ponowne skanowanie biblioteki Steam.
-  async function scanSteam() {
-    setLoading(true);
-    setError(null);
+  const loading = status === "loading";
 
-    try {
-      const steamGames = await fetchSteamGames();
+  const games = useMemo<Game[]>(
+    () => (result ? result.games.map(mapSteamAppToGame) : []),
+    [result],
+  );
 
-      setGames(steamGames);
-      setLastScan(new Date());
-    } catch (scanError) {
-      setError(
-        scanError instanceof Error
-          ? scanError.message
-          : "An unexpected error occurred while scanning Steam.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  // Początkowe skanowanie po otwarciu biblioteki.
+  // Skanowanie awaryjne, gdyby biblioteka została otwarta przed pierwszym skanem.
   useEffect(() => {
-    let cancelled = false;
-
-    async function initialScan() {
-      try {
-        const steamGames = await fetchSteamGames();
-
-        if (cancelled) return;
-
-        setGames(steamGames);
-        setLastScan(new Date());
-      } catch (scanError) {
-        if (cancelled) return;
-
-        setError(
-          scanError instanceof Error
-            ? scanError.message
-            : "An unexpected error occurred while scanning Steam.",
-        );
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
+    if (status === "idle") {
+      void scan();
     }
-
-    void initialScan();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  }, [status, scan]);
 
   // Filtrowanie biblioteki według nazwy gry.
   const filteredGames = useMemo(
@@ -173,7 +126,7 @@ export function GameLibrary() {
           </span>
 
           <button
-            onClick={() => void scanSteam()}
+            onClick={() => void scan()}
             disabled={loading}
             className="flex items-center gap-2 rounded-lg border border-white/[0.08] px-4 py-2.5 text-sm text-white transition-colors hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -188,14 +141,14 @@ export function GameLibrary() {
       </div>
 
       {/* Informacja o ostatnim skanowaniu */}
-      {lastScan && (
+      {lastScan !== null && (
         <p className="mb-4 text-xs text-[#666D68]">
-          Last scan: {lastScan.toLocaleTimeString()}
+          Last scan: {new Date(lastScan).toLocaleTimeString()}
         </p>
       )}
 
       {/* Komunikat błędu */}
-      {error && (
+      {status === "error" && error && (
         <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/[0.05] p-4">
           <AlertCircle
             size={18}
@@ -278,9 +231,11 @@ export function GameLibrary() {
           <p className="text-sm text-[#92979B]">
             {loading
               ? "Scanning Steam library..."
-              : search
-                ? "No games found."
-                : "No installed Steam games found."}
+              : status === "error"
+                ? "Unable to load your Steam library."
+                : search
+                  ? "No games found."
+                  : "No installed Steam games found."}
           </p>
         </div>
       )}

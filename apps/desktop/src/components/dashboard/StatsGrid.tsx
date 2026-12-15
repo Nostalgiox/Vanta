@@ -1,33 +1,69 @@
 import { Gamepad2, Cpu, Zap, Activity } from "lucide-react";
+import { useEngineStore, type EngineStatus } from "../../stores/useEngineStore";
+import { useSteamStore } from "../../stores/useSteamStore";
 
-const stats = [
-  {
-    label: "INSTALLED GAMES",
-    value: "08",
-    description: "Games in your library",
-    icon: Gamepad2,
+const engineSummary: Record<
+  EngineStatus,
+  { value: string; description: string }
+> = {
+  stopped: {
+    value: "OFFLINE",
+    description: "Engine is not running",
   },
-  {
-    label: "SUPPORTED GAMES",
-    value: "04",
-    description: "With available trainers",
-    icon: Cpu,
+  starting: {
+    value: "STARTING",
+    description: "Launching native engine",
   },
-  {
-    label: "ACTIVE TRAINERS",
-    value: "00",
-    description: "Currently enabled",
-    icon: Zap,
-  },
-  {
-    label: "ENGINE STATUS",
+  running: {
     value: "READY",
     description: "Native engine initialized",
-    icon: Activity,
   },
-];
+  error: {
+    value: "ERROR",
+    description: "Native engine reported an error",
+  },
+};
+
+function formatCount(count: number | undefined) {
+  if (count === undefined) {
+    return "—";
+  }
+
+  return String(count).padStart(2, "0");
+}
 
 export function StatsGrid() {
+  const result = useSteamStore((state) => state.result);
+  const engineStatus = useEngineStore((state) => state.status);
+  const engine = engineSummary[engineStatus];
+
+  const stats = [
+    {
+      label: "INSTALLED GAMES",
+      value: formatCount(result?.games.length),
+      description: "Games in your Steam library",
+      icon: Gamepad2,
+    },
+    {
+      label: "SOFTWARE & TOOLS",
+      value: formatCount(result?.software.length),
+      description: "Non-game Steam applications",
+      icon: Cpu,
+    },
+    {
+      label: "UNCLASSIFIED",
+      value: formatCount(result?.unknown.length),
+      description: "Apps without classification",
+      icon: Activity,
+    },
+    {
+      label: "ENGINE STATUS",
+      value: engine.value,
+      description: engine.description,
+      icon: Zap,
+    },
+  ];
+
   return (
     <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {stats.map(({ label, value, description, icon: Icon }) => (

@@ -1,12 +1,17 @@
 import { Search, Bell } from "lucide-react";
+import type { Page } from "./Sidebar";
 
-export function Topbar() {
+interface TopbarProps {
+  activePage: Page;
+}
+
+export function Topbar({ activePage }: TopbarProps) {
   return (
     <header className="flex h-[76px] items-center justify-between border-b border-white/[0.06] px-8">
       <div className="flex items-center gap-2 text-xs tracking-wider text-[#92979B]">
         <span>VANTA</span>
         <span>/</span>
-        <span className="text-white">DASHBOARD</span>
+        <span className="text-white">{activePage.toUpperCase()}</span>
       </div>
 
       <div className="flex items-center gap-5">

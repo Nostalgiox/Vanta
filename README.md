@@ -18,6 +18,13 @@ VANTA is being built with a focus on:
 - Support for Windows and Linux.
 - Single-player and offline gameplay.
 
+What works today:
+
+- Steam library scanning and classification (games / software / unknown), with desktop dashboard and game library.
+- Trainer catalog loaded from JSON manifests with installed-game matching.
+- Native process listing and explicit `attach` / `detach` commands (Windows and Linux).
+- Cross-platform packaging (Windows NSIS/portable, Linux AppImage/deb) and CI on both systems.
+
 ## Technology Stack
 
 | Component           | Technology        |
@@ -27,32 +34,75 @@ VANTA is being built with a focus on:
 | Build tool          | Vite              |
 | Styling             | Tailwind CSS 4    |
 | State management    | Zustand           |
-| Animations          | Motion            |
 | Icons               | Lucide React      |
 | Native engine       | C++20             |
 | Build system        | CMake             |
 | Build generator     | Ninja             |
+| Tests               | CTest             |
+| Packaging           | electron-builder  |
 
 ## Project Structure
 
 ```text
 Vanta/
+├── .github/
+│   └── workflows/ci.yml
 ├── apps/
 │   └── desktop/
 │       ├── electron/
-│       └── src/
-│           ├── components/
-│           ├── data/
-│           ├── hooks/
-│           ├── pages/
-│           ├── stores/
-│           └── types/
+│       │   ├── main.cjs
+│       │   ├── preload.cjs
+│       │   └── services/
+│       │       ├── steam/
+│       │       └── trainers/
+│       ├── public/
+│       ├── resources/            # app icons (svg / png / ico)
+│       ├── src/
+│       │   ├── components/
+│       │   │   ├── dashboard/
+│       │   │   └── layout/
+│       │   ├── pages/
+│       │   ├── stores/
+│       │   └── types/
+│       ├── electron-builder.yml
+│       ├── package.json
+│       └── vite.config.ts
 ├── engine/
-│   ├── include/
+│   ├── include/vanta/
+│   │   ├── json/
+│   │   ├── process/
+│   │   └── steam/
 │   ├── src/
+│   │   ├── json/
+│   │   ├── process/
+│   │   ├── steam/
+│   │   └── main.cpp
+│   ├── tests/
 │   └── CMakeLists.txt
 ├── trainers/
-└── docs/
+│   └── <id>/trainer.json
+├── docs/
+│   └── architecture/
+│       ├── engine-protocol.md
+│       └── trainers.md
+├── README.md
+└── steamscanner.sh
+```
+
+## Architecture
+
+- [`docs/architecture/engine-protocol.md`](docs/architecture/engine-protocol.md) — JSON lines protocol between Electron and the native engine.
+- [`docs/architecture/trainers.md`](docs/architecture/trainers.md) — trainer manifest format, catalog model and safety boundaries.
+
+Higher-level flow:
+
+```text
+trainers/<id>/trainer.json
+        │
+        ▼
+TrainerCatalogService (Electron main) ──IPC──► Trainers page (React)
+        │
+        └──IPC──► native engine (C++): Steam scan, process list, attach/detach
 ```
 
 ## Development
@@ -96,19 +146,23 @@ Run the engine:
 .\build\vanta-engine.exe      # Windows
 ```
 
-The engine also accepts JSON lines on standard input, for example:
+The engine accepts JSON lines on standard input, for example:
 
 ```json
 {"id":"1","command":"ping"}
 {"id":"2","command":"scan"}
+{"id":"3","command":"processes"}
 ```
+
+See [`docs/architecture/engine-protocol.md`](docs/architecture/engine-protocol.md)
+for all commands and error codes.
 
 ### Tests and checks
 
 Run from `apps/desktop`:
 
 ```bash
-npm run engine:test
+npm run engine:test   # builds the engine and runs CTest (classifier, VDF, JSON, process manager)
 npm run lint
 npm run build
 ```
@@ -124,6 +178,9 @@ npm run package:win     # NSIS installer + portable .exe in apps/desktop/release
 npm run package:dir     # unpacked application without installers
 ```
 
+The packaged application contains the engine binary under `resources/engine`
+and trainer manifests under `resources/trainers`.
+
 GitHub Actions runs engine tests, lint, frontend build and packaging on both
 Ubuntu and Windows runners (`.github/workflows/ci.yml`).
 
@@ -132,15 +189,16 @@ Ubuntu and Windows runners (`.github/workflows/ci.yml`).
 - [x] Initial project structure
 - [x] Initial C++ engine
 - [x] Basic engine command handling
-- [x] Initial React dashboard
-- [ ] Electron integration
-- [ ] JSON communication protocol
-- [ ] Steam game detection
-- [ ] Game library
+- [x] JSON communication protocol
+- [x] Electron integration
+- [x] Steam game detection
+- [x] Game library and dashboard
+- [x] Windows and Linux build/packaging setup
+- [x] CI on Windows and Linux
+- [x] Trainer catalog and manifests
+- [x] Process listing and attach/detach
+- [ ] Trainer execution (memory operations)
 - [ ] Process monitoring
-- [ ] Trainer management
-- [ ] Windows platform support
-- [ ] Linux platform support
 - [ ] Game overlay
 
 ## Project Scope

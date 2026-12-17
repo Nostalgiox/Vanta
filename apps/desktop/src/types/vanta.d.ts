@@ -119,6 +119,48 @@ interface ProcessInfo {
   path: string;
 }
 
+type MemoryValueType =
+  | "int32"
+  | "uint32"
+  | "int64"
+  | "uint64"
+  | "float"
+  | "double";
+
+interface MemoryModuleInfo {
+  name: string;
+  path: string;
+  base: string;
+  size: number;
+}
+
+interface MemoryModulesResult {
+  pointerSize: number;
+  modules: MemoryModuleInfo[];
+}
+
+interface MemoryReadResult {
+  address: string;
+  type: MemoryValueType;
+  value: number | string;
+}
+
+interface MemoryWriteResult {
+  address: string;
+  type: MemoryValueType;
+}
+
+interface PointerResult {
+  address: string;
+}
+
+interface PointerRequest {
+  module?: string;
+  base?: string;
+  offsets: number[];
+  pointerSize?: 4 | 8;
+}
+
 interface VantaAPI {
   isElectron: boolean;
 
@@ -144,6 +186,21 @@ interface VantaAPI {
   attachProcess: (pid: number) => Promise<ProcessInfo>;
 
   detachProcess: () => Promise<{ status: string }>;
+
+  listMemoryModules: () => Promise<MemoryModulesResult>;
+
+  readMemory: (
+    address: string,
+    type: MemoryValueType
+  ) => Promise<MemoryReadResult>;
+
+  writeMemory: (
+    address: string,
+    type: MemoryValueType,
+    value: number | string
+  ) => Promise<MemoryWriteResult>;
+
+  resolvePointer: (payload: PointerRequest) => Promise<PointerResult>;
 
   onEngineMessage: (
     callback: (message: EngineMessage) => void

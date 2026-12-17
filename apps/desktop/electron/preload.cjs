@@ -43,6 +43,22 @@ contextBridge.exposeInMainWorld("vanta", {
     return ipcRenderer.invoke("processes:detach");
   },
 
+  listMemoryModules: () => {
+    return ipcRenderer.invoke("memory:modules");
+  },
+
+  readMemory: (address, type) => {
+    return ipcRenderer.invoke("memory:read", { address, type });
+  },
+
+  writeMemory: (address, type, value) => {
+    return ipcRenderer.invoke("memory:write", { address, type, value });
+  },
+
+  resolvePointer: (payload) => {
+    return ipcRenderer.invoke("memory:pointer", payload);
+  },
+
   onEngineMessage: (callback) => {
     const listener = (_event, message) => callback(message);
 

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Activity,
   AlertCircle,
   CheckCircle2,
   Cpu,
+  Database,
   Gamepad2,
   Play,
   RefreshCw,
@@ -13,6 +14,307 @@ import {
 import { useProcessPolling } from "../../hooks/useProcessPolling";
 import { getIpcErrorMessage } from "../../lib/ipcError";
 import { useEngineStore } from "../../stores/useEngineStore";
+
+const MEMORY_TYPES: MemoryValueType[] = [
+  "int32",
+  "uint32",
+  "int64",
+  "uint64",
+  "float",
+  "double",
+];
+
+function formatMemoryError(message: string, platform: string): string {
+  if (message === "not_attached") {
+    return "Brak podpiętego procesu (not_attached).";
+  }
+
+  if (message === "permission_denied") {
+    return platform === "linux"
+      ? "Brak uprawnień (permission_denied). Na Linuksie Yama może blokować dostęp do obcych procesów — ustaw kernel.yama.ptrace_scope=0."
+      : "Brak uprawnień (permission_denied). Spróbuj uruchomić VANTA jako administrator.";
+  }
+
+  return message;
+}
+
+interface MemoryPanelProps {
+  attachedProcess: { pid: number; name: string };
+  platform: string;
+}
+
+function MemoryPanel({ attachedProcess, platform }: MemoryPanelProps) {
+  const [modules, setModules] = useState<MemoryModuleInfo[]>([]);
+  const [pointerSize, setPointerSize] = useState<number | null>(null);
+  const [modulesStatus, setModulesStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
+  const [memoryError, setMemoryError] = useState<string | null>(null);
+  const [moduleFilter, setModuleFilter] = useState("");
+  const [readAddress, setReadAddress] = useState("");
+  const [readType, setReadType] = useState<MemoryValueType>("int32");
+  const [readResult, setReadResult] = useState<MemoryReadResult | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [isReading, setIsReading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    window.vanta
+      .listMemoryModules()
+      .then((result) => {
+        if (cancelled) return;
+
+        setModules(result.modules);
+        setPointerSize(result.pointerSize);
+        setModulesStatus("ready");
+      })
+      .catch((requestError: unknown) => {
+        if (cancelled) return;
+
+        setModulesStatus("error");
+        setMemoryError(
+          getIpcErrorMessage(
+            requestError,
+            "Nie udało się pobrać listy modułów.",
+          ),
+        );
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const filteredModules = useMemo(() => {
+    const query = moduleFilter.trim().toLowerCase();
+
+    if (!query) {
+      return modules;
+    }
+
+    return modules.filter(
+      (module) =>
+        module.name.toLowerCase().includes(query) ||
+        module.path.toLowerCase().includes(query) ||
+        module.base.toLowerCase().includes(query),
+    );
+  }, [modules, moduleFilter]);
+
+  const refreshModules = async () => {
+    setModulesStatus("loading");
+    setMemoryError(null);
+
+    try {
+      const result = await window.vanta.listMemoryModules();
+
+      setModules(result.modules);
+      setPointerSize(result.pointerSize);
+      setModulesStatus("ready");
+    } catch (requestError) {
+      setModulesStatus("error");
+      setMemoryError(
+        getIpcErrorMessage(
+          requestError,
+          "Nie udało się pobrać listy modułów.",
+        ),
+      );
+    }
+  };
+
+  const readMemoryValue = async (event: FormEvent) => {
+    event.preventDefault();
+
+    const address = readAddress.trim();
+
+    if (!address) {
+      setReadResult(null);
+      setReadError("Podaj adres w formacie hex, np. 0x7ff6a1b2c3d4.");
+      return;
+    }
+
+    setIsReading(true);
+    setReadError(null);
+    setReadResult(null);
+
+    try {
+      const result = await window.vanta.readMemory(address, readType);
+
+      setReadResult(result);
+    } catch (requestError) {
+      setReadError(getIpcErrorMessage(requestError, "Odczyt nie powiódł się."));
+    } finally {
+      setIsReading(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-[#2A2D2C] bg-[#1D2020] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="flex items-center gap-2 font-semibold text-white">
+            <Database size={18} className="text-[#B5F34D]" />
+            Pamięć
+          </h3>
+          <p className="mt-1 text-sm text-[#92979B]">
+            Moduły i odczyt wartości z podpiętego procesu:{" "}
+            {attachedProcess.name} (PID {attachedProcess.pid}).
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {pointerSize !== null && (
+            <span className="rounded-full bg-[#B5F34D]/10 px-3 py-1 text-xs font-semibold text-[#B5F34D]">
+              wskaźniki {pointerSize * 8}-bit
+            </span>
+          )}
+          <button
+            onClick={() => void refreshModules()}
+            disabled={modulesStatus === "loading"}
+            className="flex items-center gap-2 rounded-lg border border-[#3A3E3D] px-3 py-1.5 text-xs text-white transition hover:bg-[#292D2C] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <RefreshCw
+              size={14}
+              className={modulesStatus === "loading" ? "animate-spin" : ""}
+            />
+            Odśwież
+          </button>
+        </div>
+      </div>
+
+      {memoryError && (
+        <div className="mt-4 flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+          <AlertCircle size={17} className="mt-0.5 shrink-0" />
+          <span className="break-words">
+            {formatMemoryError(memoryError, platform)}
+          </span>
+        </div>
+      )}
+
+      <form
+        onSubmit={(event) => void readMemoryValue(event)}
+        className="mt-5 flex flex-wrap items-end gap-2 rounded-lg border border-[#2A2D2C] bg-[#161818] p-3"
+      >
+        <label className="flex min-w-56 flex-1 flex-col gap-1 text-xs text-[#92979B]">
+          Adres
+          <input
+            type="text"
+            value={readAddress}
+            onChange={(event) => setReadAddress(event.target.value)}
+            placeholder="0x7ff6a1b2c3d4"
+            spellCheck={false}
+            className="w-full rounded-lg border border-[#2A2D2C] bg-[#101112] px-3 py-2 font-mono text-sm text-white outline-none transition-colors placeholder:text-[#666D68] focus:border-[#B5F34D]/50"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1 text-xs text-[#92979B]">
+          Typ
+          <select
+            value={readType}
+            onChange={(event) =>
+              setReadType(event.target.value as MemoryValueType)
+            }
+            className="rounded-lg border border-[#2A2D2C] bg-[#101112] px-3 py-2 text-sm text-white outline-none transition-colors focus:border-[#B5F34D]/50"
+          >
+            {MEMORY_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {type}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <button
+          type="submit"
+          disabled={isReading}
+          className="flex items-center gap-2 rounded-lg bg-[#B5F34D] px-4 py-2 text-sm font-semibold text-[#101112] transition hover:bg-[#c7ff60] disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Send size={14} />
+          {isReading ? "Odczyt..." : "Odczytaj"}
+        </button>
+      </form>
+
+      {readError && (
+        <div className="mt-3 flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+          <AlertCircle size={17} className="mt-0.5 shrink-0" />
+          <span className="break-words">
+            {formatMemoryError(readError, platform)}
+          </span>
+        </div>
+      )}
+
+      {readResult && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#B5F34D]/25 bg-[#B5F34D]/10 px-3 py-2 text-sm text-[#B5F34D]">
+          <span className="font-mono text-xs">{readResult.address}</span>
+          <span className="text-xs text-[#92979B]">
+            ({readResult.type})
+          </span>
+          <span className="ml-auto break-all font-mono font-semibold">
+            {String(readResult.value)}
+          </span>
+        </div>
+      )}
+
+      <div className="mt-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h4 className="text-sm font-semibold text-white">Moduły</h4>
+          <span className="rounded-full bg-[#B5F34D]/10 px-3 py-1 text-xs font-semibold text-[#B5F34D]">
+            {filteredModules.length}
+          </span>
+        </div>
+
+        <input
+          type="text"
+          value={moduleFilter}
+          onChange={(event) => setModuleFilter(event.target.value)}
+          placeholder="Filtruj moduły po nazwie, ścieżce lub adresie..."
+          className="mt-3 w-full max-w-md rounded-lg border border-[#2A2D2C] bg-[#101112] px-3 py-2 text-sm text-white outline-none transition-colors placeholder:text-[#666D68] focus:border-[#B5F34D]/50"
+        />
+
+        {modulesStatus === "loading" ? (
+          <p className="mt-4 text-sm text-[#92979B]">
+            Pobieranie listy modułów...
+          </p>
+        ) : modulesStatus === "ready" && modules.length === 0 ? (
+          <p className="mt-4 text-sm text-[#92979B]">
+            Proces nie ma żadnych modułów.
+          </p>
+        ) : modulesStatus === "ready" && filteredModules.length === 0 ? (
+          <p className="mt-4 text-sm text-[#92979B]">
+            Brak modułów pasujących do filtra.
+          </p>
+        ) : filteredModules.length > 0 ? (
+          <div className="mt-4 max-h-72 divide-y divide-[#2A2D2C] overflow-auto rounded-lg border border-[#2A2D2C]">
+            {filteredModules.map((module) => (
+              <button
+                key={`${module.path}-${module.base}`}
+                type="button"
+                onClick={() => setReadAddress(module.base)}
+                title="Użyj adresu bazowego modułu w odczycie"
+                className="flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition hover:bg-[#292D2C] sm:flex-row sm:items-center sm:justify-between"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium text-white">
+                    {module.name}
+                  </span>
+                  <span className="block truncate text-xs text-[#92979B]">
+                    {module.path}
+                  </span>
+                </span>
+                <span className="shrink-0 font-mono text-xs text-[#B5F34D]">
+                  {module.base}
+                  <span className="ml-2 text-[#666D68]">
+                    {module.size.toLocaleString("pl-PL")} B
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
 export default function EngineDiagnostics() {
   const status = useEngineStore((state) => state.status);
@@ -447,6 +749,14 @@ export default function EngineDiagnostics() {
           </p>
         )}
       </div>
+
+      {attachedProcess && (
+        <MemoryPanel
+          key={attachedProcess.pid}
+          attachedProcess={attachedProcess}
+          platform={platform}
+        />
+      )}
     </section>
   );
 }

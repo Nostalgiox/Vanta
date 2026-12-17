@@ -259,6 +259,26 @@ async function ensureEngineRunning() {
   }
 }
 
+const MEMORY_VALUE_TYPES = new Set([
+  "int32",
+  "uint32",
+  "int64",
+  "uint64",
+  "float",
+  "double",
+]);
+
+function isValidAddress(address) {
+  return (
+    typeof address === "string" &&
+    /^(0x[0-9a-fA-F]{1,16}|[0-9]{1,20})$/.test(address)
+  );
+}
+
+function isMemoryValueType(type) {
+  return typeof type === "string" && MEMORY_VALUE_TYPES.has(type);
+}
+
 function validateEngineRequest(request) {
   if (!request || typeof request !== "object") {
     return false;
@@ -273,6 +293,57 @@ function validateEngineRequest(request) {
       Number.isInteger(request.pid) &&
       request.pid > 0 &&
       request.pid <= 2147483647
+    );
+  }
+
+  if (request.command === "modules") {
+    return true;
+  }
+
+  if (request.command === "read") {
+    return isValidAddress(request.address) && isMemoryValueType(request.type);
+  }
+
+  if (request.command === "write") {
+    const value = request.value;
+
+    return (
+      isValidAddress(request.address) &&
+      isMemoryValueType(request.type) &&
+      (typeof value === "string"
+        ? value.length > 0 && value.length <= 64
+        : typeof value === "number" && Number.isFinite(value))
+    );
+  }
+
+  if (request.command === "pointer") {
+    const hasModule =
+      typeof request.module === "string" &&
+      request.module.length > 0 &&
+      request.module.length <= 512;
+    const hasBase = isValidAddress(request.base);
+
+    if (hasModule === hasBase) {
+      return false;
+    }
+
+    if (
+      !Array.isArray(request.offsets) ||
+      request.offsets.length > 32 ||
+      !request.offsets.every(
+        (offset) =>
+          Number.isSafeInteger(offset) &&
+          offset >= -9007199254740991 &&
+          offset <= 9007199254740991
+      )
+    ) {
+      return false;
+    }
+
+    return (
+      request.pointerSize === undefined ||
+      request.pointerSize === 4 ||
+      request.pointerSize === 8
     );
   }
 
@@ -475,6 +546,81 @@ ipcMain.handle("processes:attach", async (_event, pid) => {
   }
 
   return result.process;
+});
+
+ipcMain.handle("memory:modules", async () => {
+  const result = await engineRequest({ command: "modules" });
+
+  if (
+    result.status !== "ok" ||
+    !Array.isArray(result.modules) ||
+    !Number.isInteger(result.pointerSize)
+  ) {
+    throw new Error(result.message || "module_list_failed");
+  }
+
+  return { pointerSize: result.pointerSize, modules: result.modules };
+});
+
+ipcMain.handle("memory:read", async (_event, payload) => {
+  const command = {
+    command: "read",
+    address: payload?.address,
+    type: payload?.type,
+  };
+
+  const result = await engineRequest(command);
+
+  if (result.status !== "ok") {
+    throw new Error(result.message || "read_failed");
+  }
+
+  return {
+    address: result.address,
+    type: result.type,
+    value: result.value,
+  };
+});
+
+ipcMain.handle("memory:write", async (_event, payload) => {
+  const command = {
+    command: "write",
+    address: payload?.address,
+    type: payload?.type,
+    value: payload?.value,
+  };
+
+  const result = await engineRequest(command);
+
+  if (result.status !== "ok") {
+    throw new Error(result.message || "write_failed");
+  }
+
+  return { address: result.address, type: result.type };
+});
+
+ipcMain.handle("memory:pointer", async (_event, payload) => {
+  const command = { command: "pointer" };
+
+  if (payload?.module !== undefined) {
+    command.module = payload.module;
+  } else {
+    command.base = payload?.base;
+  }
+
+  command.offsets = payload?.offsets;
+
+  if (payload?.pointerSize !== undefined) {
+    command.pointerSize = payload.pointerSize;
+  }
+
+  const result = await engineRequest(command);
+
+  if (result.status !== "ok") {
+    throw new Error(result.message || "pointer_failed");
+  }
+
+  return { address: result.address };
 });
 
 ipcMain.handle("processes:detach", async () => {

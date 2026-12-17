@@ -108,12 +108,33 @@ dashboard (`useSteamStore`). A trainer is marked **Installed** when any of its
 library. Matching is currently done in the renderer; no manifest is sent to
 the engine yet.
 
+### Running game matching
+
+The Trainers page polls `processes` while visible (every three seconds via
+`useProcessPolling`) and matches each manifest's `executables.windows` and
+`executables.linux` entries against the running process list. A trainer shows
+a **Running** badge and its PID when a match is found, and can attach to or
+detach from that process directly from the catalog card or the detail view.
+
+Matching compares the lowercased executable basename (from the process path
+when available) and the process name with the manifest entries. Platform
+lists are not filtered, because Windows games running under Proton appear as
+`.exe` processes on Linux. Linux exposes process names through
+`/proc/<pid>/comm`, which is truncated to 15 characters, so a 15-character
+process name is also compared as a prefix of the manifest executable.
+
+The attach state is shared through `useEngineStore`, so a process attached
+from the Trainers page is immediately visible in `Engine Diagnostics` and
+vice versa. The store refreshes the attached process from `info` whenever the
+engine reports readiness.
+
 ## Process layer
 
 The engine exposes `processes`, `attach`, and `detach` (see
-`docs/architecture/engine-protocol.md`). `Engine Diagnostics` includes a
-process panel for listing processes, filtering them, and attaching/detaching
-so the bridge can be tested end-to-end.
+`docs/architecture/engine-protocol.md`). The Trainers page and `Engine
+Diagnostics` both use the shared process state in `useEngineStore`; the
+diagnostics page keeps a filterable list of all processes for testing the
+bridge end-to-end.
 
 ### Windows
 
@@ -143,8 +164,10 @@ Process commands return `unsupported_platform`.
   automatically.
 - The renderer can only call the dedicated IPC methods; PIDs are validated in
   Electron main and again in the engine.
-- Process names in manifests are only metadata for future matching; they do
-  not grant or trigger access by themselves.
+- Process names in manifests are compared with running process names to
+  detect a running game; they do not grant or trigger access by themselves.
+- Attaching requires a running process that matches a manifest executable, or
+  an explicit selection in `Engine Diagnostics`.
 - Trainer execution will remain scoped to single-player/offline games and will
   not include anti-cheat bypass functionality.
 
@@ -154,7 +177,5 @@ Process commands return `unsupported_platform`.
    resolution, typed reads/writes, freeze tasks.
 2. Manifest action validation and an `enable feature` / `disable feature`
    protocol flow.
-3. Matching running processes to trainer `executables` and showing live
-   running/attached state on the Trainers page.
-4. Hotkey registration and per-feature toggles in the renderer, with clear
+3. Hotkey registration and per-feature toggles in the renderer, with clear
    safety confirmations.

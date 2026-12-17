@@ -70,6 +70,8 @@ interface EngineMessage {
   platform?: string;
   version?: string;
   apps?: SteamApp[];
+  attached?: { pid: number; name: string; path?: string } | null;
+  processes?: ProcessInfo[];
 }
 
 interface EngineError {

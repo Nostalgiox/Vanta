@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertCircle,
@@ -10,137 +10,37 @@ import {
   Send,
   Square,
 } from "lucide-react";
-
-function getProcessErrorMessage(error: unknown, fallback: string) {
-  if (!(error instanceof Error)) {
-    return fallback;
-  }
-
-  const message = error.message.replace(
-    /^Error invoking remote method '[^']+': (?:Error: )?/,
-    ""
-  );
-
-  return message || fallback;
-}
-
-type EngineStatus = "stopped" | "starting" | "running" | "error";
-
-interface SteamApp {
-  appId: string;
-  name: string;
-  installDirectory: string;
-  libraryPath: string;
-  installPath: string;
-}
-
-interface EngineMessage {
-  event?: string;
-  status?: string;
-  message?: string;
-  platform?: string;
-  version?: string;
-  apps?: SteamApp[];
-}
+import { useProcessPolling } from "../../hooks/useProcessPolling";
+import { getIpcErrorMessage } from "../../lib/ipcError";
+import { useEngineStore } from "../../stores/useEngineStore";
 
 export default function EngineDiagnostics() {
-  const [status, setStatus] = useState<EngineStatus>("stopped");
-  const [platform, setPlatform] = useState("—");
-  const [version, setVersion] = useState("—");
+  const status = useEngineStore((state) => state.status);
+  const platform = useEngineStore((state) => state.platform);
+  const version = useEngineStore((state) => state.version);
+  const engineError = useEngineStore((state) => state.error);
+  const startEngineAction = useEngineStore((state) => state.startEngine);
+  const stopEngineAction = useEngineStore((state) => state.stopEngine);
+
+  const processes = useEngineStore((state) => state.processes);
+  const processesStatus = useEngineStore((state) => state.processesStatus);
+  const processesError = useEngineStore((state) => state.processesError);
+  const attachedProcess = useEngineStore((state) => state.attachedProcess);
+  const attachingPid = useEngineStore((state) => state.attachingPid);
+  const processError = useEngineStore((state) => state.processError);
+  const attachToProcess = useEngineStore((state) => state.attach);
+  const detachFromProcess = useEngineStore((state) => state.detach);
+  const loadProcesses = useEngineStore((state) => state.loadProcesses);
+
   const [apps, setApps] = useState<SteamApp[]>([]);
   const [lastMessage, setLastMessage] = useState("Brak komunikatów");
   const [error, setError] = useState("");
   const [isScanning, setIsScanning] = useState(false);
-
-  const [processes, setProcesses] = useState<ProcessInfo[]>([]);
   const [processSearch, setProcessSearch] = useState("");
-  const [processError, setProcessError] = useState("");
-  const [processesLoading, setProcessesLoading] = useState(true);
-  const [attachedProcess, setAttachedProcess] = useState<ProcessInfo | null>(
-    null
-  );
-  const [attachingPid, setAttachingPid] = useState<number | null>(null);
 
-  const loadProcesses = useCallback(async () => {
-    setProcessesLoading(true);
-    setProcessError("");
+  const processesLoading = processesStatus === "loading";
 
-    try {
-      const list = await window.vanta.listProcesses();
-      setProcesses(list);
-    } catch (err) {
-      setProcessError(
-        getProcessErrorMessage(
-          err,
-          "Nie udało się pobrać listy procesów."
-        )
-      );
-    } finally {
-      setProcessesLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadInitialProcesses() {
-      try {
-        const list = await window.vanta.listProcesses();
-
-        if (!cancelled) {
-          setProcesses(list);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setProcessError(
-            getProcessErrorMessage(
-              err,
-              "Nie udało się pobrać listy procesów."
-            )
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setProcessesLoading(false);
-        }
-      }
-    }
-
-    void loadInitialProcesses();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const attachToProcess = async (pid: number) => {
-    setAttachingPid(pid);
-    setProcessError("");
-
-    try {
-      const process = await window.vanta.attachProcess(pid);
-      setAttachedProcess(process);
-    } catch (err) {
-      setProcessError(
-        getProcessErrorMessage(err, "Nie udało się podpiąć do procesu.")
-      );
-    } finally {
-      setAttachingPid(null);
-    }
-  };
-
-  const detachFromProcess = async () => {
-    setProcessError("");
-
-    try {
-      await window.vanta.detachProcess();
-      setAttachedProcess(null);
-    } catch (err) {
-      setProcessError(
-        getProcessErrorMessage(err, "Nie udało się odpiąć procesu.")
-      );
-    }
-  };
+  useProcessPolling();
 
   const filteredProcesses = useMemo(() => {
     const query = processSearch.trim().toLowerCase();
@@ -163,41 +63,30 @@ export default function EngineDiagnostics() {
   );
 
   useEffect(() => {
-    const unsubscribeMessage = window.vanta.onEngineMessage(
-      (message: EngineMessage) => {
-        setLastMessage(JSON.stringify(message, null, 2));
+    const unsubscribeMessage = window.vanta.onEngineMessage((message) => {
+      setLastMessage(JSON.stringify(message, null, 2));
 
-        if (message.event === "engine_ready") {
-          setStatus("running");
-          setPlatform(message.platform ?? "unknown");
-          setVersion(message.version ?? "unknown");
-          setError("");
-        }
-
-        if (message.status === "ok" && message.message === "pong") {
-          setLastMessage("Połączenie z silnikiem działa — pong");
-        }
-
-        if (message.apps) {
-          setApps(message.apps);
-          setIsScanning(false);
-        }
-
-        if (message.status === "error") {
-          setError(message.message ?? "Nieznany błąd silnika");
-          setIsScanning(false);
-        }
+      if (message.status === "ok" && message.message === "pong") {
+        setLastMessage("Połączenie z silnikiem działa — pong");
       }
-    );
+
+      if (message.apps) {
+        setApps(message.apps);
+        setIsScanning(false);
+      }
+
+      if (message.status === "error") {
+        setError(message.message ?? "Nieznany błąd silnika");
+        setIsScanning(false);
+      }
+    });
 
     const unsubscribeError = window.vanta.onEngineError((engineError) => {
       setError(engineError.message);
-      setStatus("error");
       setIsScanning(false);
     });
 
     const unsubscribeClosed = window.vanta.onEngineClosed(() => {
-      setStatus("stopped");
       setIsScanning(false);
     });
 
@@ -210,21 +99,19 @@ export default function EngineDiagnostics() {
 
   const startEngine = async () => {
     setError("");
-    setStatus("starting");
     setLastMessage("Uruchamianie silnika...");
 
-    try {
-      const result = await window.vanta.startEngine();
+    const started = await startEngineAction();
 
-      if (result.status === "already_running") {
-        setStatus("running");
-        setLastMessage("Silnik jest już uruchomiony");
-      }
-    } catch (err) {
-      setStatus("error");
-      setError(
-        err instanceof Error ? err.message : "Nie udało się uruchomić silnika"
-      );
+    if (started) {
+      setLastMessage("Silnik uruchomiony");
+      return;
+    }
+
+    const message = useEngineStore.getState().error;
+
+    if (message) {
+      setError(message);
     }
   };
 
@@ -239,21 +126,22 @@ export default function EngineDiagnostics() {
       await window.vanta.sendEngineCommand(command);
     } catch (err) {
       setIsScanning(false);
-      setError(
-        err instanceof Error ? err.message : "Nie udało się wysłać polecenia"
-      );
+      setError(getIpcErrorMessage(err, "Nie udało się wysłać polecenia"));
     }
   };
 
   const stopEngine = async () => {
-    try {
-      await window.vanta.stopEngine();
-      setStatus("stopped");
+    const stopped = await stopEngineAction();
+
+    if (stopped) {
       setIsScanning(false);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Nie udało się zatrzymać silnika"
-      );
+      return;
+    }
+
+    const message = useEngineStore.getState().error;
+
+    if (message) {
+      setError(message);
     }
   };
 
@@ -367,10 +255,10 @@ export default function EngineDiagnostics() {
           </button>
         </div>
 
-        {error && (
+        {(error || engineError) && (
           <div className="mt-4 flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
             <AlertCircle size={17} className="mt-0.5 shrink-0" />
-            <span>{error}</span>
+            <span>{engineError || error}</span>
           </div>
         )}
       </div>
@@ -480,6 +368,13 @@ export default function EngineDiagnostics() {
             </div>
           )}
         </div>
+
+        {processesError && (
+          <div className="mt-4 flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+            <AlertCircle size={17} className="mt-0.5 shrink-0" />
+            <span className="break-words">{processesError}</span>
+          </div>
+        )}
 
         {processError && (
           <div className="mt-4 flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">

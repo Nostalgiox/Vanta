@@ -1,19 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Activity,
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
   CircleDashed,
   Gamepad2,
+  Link as LinkIcon,
   RefreshCw,
   Sparkles,
+  Unlink,
   Zap,
 } from "lucide-react";
+import { useProcessPolling } from "../hooks/useProcessPolling";
+import { matchTrainerProcess } from "../lib/trainerProcesses";
+import { useEngineStore } from "../stores/useEngineStore";
 import { useSteamStore } from "../stores/useSteamStore";
 
 interface MatchedTrainer {
   trainer: TrainerManifest;
   installedApp: ClassifiedSteamApp | null;
+  runningProcess: ProcessInfo | null;
 }
 
 const featureTypeLabels: Record<string, string> = {
@@ -42,6 +49,16 @@ export function Trainers() {
   const steamResult = useSteamStore((state) => state.result);
   const steamStatus = useSteamStore((state) => state.status);
   const scanSteam = useSteamStore((state) => state.scan);
+
+  const processes = useEngineStore((state) => state.processes);
+  const attachedProcess = useEngineStore((state) => state.attachedProcess);
+  const attachingPid = useEngineStore((state) => state.attachingPid);
+  const processError = useEngineStore((state) => state.processError);
+  const attachToProcess = useEngineStore((state) => state.attach);
+  const detachFromProcess = useEngineStore((state) => state.detach);
+  const loadProcesses = useEngineStore((state) => state.loadProcesses);
+
+  useProcessPolling();
 
   const loadTrainers = useCallback(async () => {
     setLoading(true);
@@ -99,6 +116,7 @@ export function Trainers() {
   const refreshAll = () => {
     void loadTrainers();
     void scanSteam();
+    void loadProcesses();
   };
 
   const installedGamesById = useMemo(() => {
@@ -119,9 +137,21 @@ export function Trainers() {
             .map((appId) => installedGamesById.get(appId))
             .find((app): app is ClassifiedSteamApp => Boolean(app)) ?? null;
 
-        return { trainer, installedApp };
+        return {
+          trainer,
+          installedApp,
+          runningProcess: matchTrainerProcess(trainer, processes),
+        };
       })
       .sort((left, right) => {
+        const runningDifference =
+          Number(Boolean(right.runningProcess)) -
+          Number(Boolean(left.runningProcess));
+
+        if (runningDifference !== 0) {
+          return runningDifference;
+        }
+
         const installedDifference =
           Number(Boolean(right.installedApp)) -
           Number(Boolean(left.installedApp));
@@ -132,7 +162,7 @@ export function Trainers() {
 
         return left.trainer.name.localeCompare(right.trainer.name);
       });
-  }, [trainers, installedGamesById]);
+  }, [trainers, installedGamesById, processes]);
 
   const selectedEntry =
     entries.find((entry) => entry.trainer.id === selectedId) ?? null;
@@ -140,8 +170,14 @@ export function Trainers() {
   const scanningLibrary = steamStatus === "loading";
 
   if (selectedEntry) {
-    const { trainer, installedApp } = selectedEntry;
+    const { trainer, installedApp, runningProcess } = selectedEntry;
     const image = installedApp?.store?.headerImage;
+    const isAttached = runningProcess
+      ? attachedProcess?.pid === runningProcess.pid
+      : false;
+    const isAttaching = runningProcess
+      ? attachingPid === runningProcess.pid
+      : false;
 
     return (
       <section>
@@ -224,6 +260,55 @@ export function Trainers() {
                 </span>
                 . Game memory manipulation is not implemented yet.
               </p>
+
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                {runningProcess ? (
+                  <>
+                    <span className="inline-flex items-center gap-2 rounded-lg border border-[#B5F34D]/25 bg-[#B5F34D]/10 px-3 py-2 text-xs text-[#B5F34D]">
+                      <Activity size={14} />
+                      Running: {runningProcess.name} (PID{" "}
+                      {runningProcess.pid})
+                    </span>
+
+                    {isAttached ? (
+                      <button
+                        onClick={() => void detachFromProcess()}
+                        className="inline-flex items-center gap-2 rounded-lg border border-[#B5F34D]/30 px-3 py-2 text-xs text-[#B5F34D] transition-colors hover:bg-[#B5F34D]/10"
+                      >
+                        <Unlink size={14} />
+                        Detach
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() =>
+                          void attachToProcess(runningProcess.pid)
+                        }
+                        disabled={attachingPid !== null}
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#B5F34D] px-3 py-2 text-xs font-semibold text-[#101112] transition-colors hover:bg-[#c5ff5c] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isAttaching ? (
+                          <RefreshCw size={14} className="animate-spin" />
+                        ) : (
+                          <LinkIcon size={14} />
+                        )}
+                        {isAttaching ? "Attaching..." : "Attach to game"}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <span className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] px-3 py-2 text-xs text-[#92979B]">
+                    <CircleDashed size={14} />
+                    Launch the game to attach
+                  </span>
+                )}
+              </div>
+
+              {processError && (
+                <p className="mt-3 flex items-start gap-2 text-xs text-red-400">
+                  <AlertCircle size={14} className="mt-0.5 shrink-0" />
+                  <span className="break-words">{processError}</span>
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -266,7 +351,7 @@ export function Trainers() {
                 .join(", ") || "—"}
             </p>
             <p className="mt-1 text-xs text-[#666D68]">
-              Process names used later
+              Used to detect a running game
             </p>
           </div>
         </div>
@@ -425,6 +510,13 @@ export function Trainers() {
         </div>
       )}
 
+      {processError && (
+        <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/[0.05] p-4">
+          <AlertCircle size={18} className="mt-0.5 shrink-0 text-red-400" />
+          <p className="break-words text-xs text-[#92979B]">{processError}</p>
+        </div>
+      )}
+
       {loading && trainers.length === 0 ? (
         <div className="rounded-xl border border-white/[0.06] bg-[#17191A] py-16 text-center">
           <RefreshCw
@@ -447,8 +539,13 @@ export function Trainers() {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {entries.map(({ trainer, installedApp }) => (
-            <article
+          {entries.map(({ trainer, installedApp, runningProcess }) => {
+            const isAttached = runningProcess
+              ? attachedProcess?.pid === runningProcess.pid
+              : false;
+
+            return (
+              <article
               key={trainer.id}
               className="overflow-hidden rounded-xl border border-white/[0.06] bg-[#17191A] transition-colors hover:border-white/[0.14]"
             >
@@ -480,6 +577,13 @@ export function Trainers() {
                   )}
                   {installedApp ? "Installed" : "Not installed"}
                 </span>
+
+                {runningProcess && (
+                  <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-md bg-[#101112]/80 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#B5F34D]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#B5F34D]" />
+                    Running
+                  </span>
+                )}
               </div>
 
               <div className="p-4">
@@ -496,16 +600,62 @@ export function Trainers() {
                   {trainer.version ? ` · v${trainer.version}` : ""}
                 </div>
 
-                <button
-                  onClick={() => setSelectedId(trainer.id)}
-                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-[#B5F34D] px-4 py-2.5 text-sm font-semibold text-[#101112] transition-colors hover:bg-[#c5ff5c]"
-                >
-                  <Zap size={16} />
-                  View features
-                </button>
+                {runningProcess && (
+                  <div className="mt-2 flex items-center gap-2 text-xs text-[#B5F34D]">
+                    <Activity size={14} />
+                    {runningProcess.name} · PID {runningProcess.pid}
+                  </div>
+                )}
+
+                <div className="mt-5 flex items-center gap-2">
+                  <button
+                    onClick={() => setSelectedId(trainer.id)}
+                    className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#B5F34D] px-4 py-2.5 text-sm font-semibold text-[#101112] transition-colors hover:bg-[#c5ff5c]"
+                  >
+                    <Zap size={16} />
+                    View features
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      if (!runningProcess) {
+                        return;
+                      }
+
+                      if (isAttached) {
+                        void detachFromProcess();
+                      } else {
+                        void attachToProcess(runningProcess.pid);
+                      }
+                    }}
+                    disabled={!runningProcess || attachingPid !== null}
+                    title={
+                      runningProcess
+                        ? isAttached
+                          ? `Detach from ${runningProcess.name}`
+                          : `Attach to ${runningProcess.name} (PID ${runningProcess.pid})`
+                        : "Launch the game first"
+                    }
+                    aria-label={isAttached ? "Detach" : "Attach"}
+                    className={`flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                      isAttached
+                        ? "border-[#B5F34D]/30 bg-[#B5F34D]/10 text-[#B5F34D] hover:bg-[#B5F34D]/15"
+                        : "border-[#3A3E3D] text-white hover:bg-[#292D2C]"
+                    }`}
+                  >
+                    {attachingPid === runningProcess?.pid ? (
+                      <RefreshCw size={16} className="animate-spin" />
+                    ) : isAttached ? (
+                      <Unlink size={16} />
+                    ) : (
+                      <LinkIcon size={16} />
+                    )}
+                  </button>
+                </div>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

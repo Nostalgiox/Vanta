@@ -21,7 +21,7 @@ VANTA is being built with a focus on:
 What works today:
 
 - Steam library scanning and classification (games / software / unknown), with desktop dashboard and game library.
-- Trainer catalog loaded from JSON manifests with installed-game matching.
+- Trainer catalog loaded from JSON manifests with installed-game matching, running-game detection and attach/detach from the catalog.
 - Native process listing and explicit `attach` / `detach` commands (Windows and Linux).
 - Cross-platform packaging (Windows NSIS/portable, Linux AppImage/deb) and CI on both systems.
 
@@ -61,6 +61,8 @@ Vanta/
 │       │   ├── components/
 │       │   │   ├── dashboard/
 │       │   │   └── layout/
+│       │   ├── hooks/
+│       │   ├── lib/
 │       │   ├── pages/
 │       │   ├── stores/
 │       │   └── types/
